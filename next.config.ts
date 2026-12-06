@@ -4,6 +4,9 @@ const nextConfig: NextConfig = {
   output: "export",
   trailingSlash: true,
   productionBrowserSourceMaps: false,
+  experimental: {
+    agentUpgrade: "security",
+  },
   images: {
     unoptimized: true,
     remotePatterns: [
