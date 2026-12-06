@@ -4,6 +4,7 @@ import { useState, FormEvent } from "react";
 import Image from "next/image";
 import { Send, Sparkles } from "lucide-react";
 import { optimizeCloudinaryUrl } from "@/lib/cloudinary";
+import { openWhatsAppChat } from "@/lib/whatsapp";
 
 export default function SpecialOrder() {
   const [productQuery, setProductQuery] = useState("");
@@ -20,22 +21,8 @@ export default function SpecialOrder() {
 
     setError("");
 
-    // Sanitización básica y codificación para URL
     const message = `Hola Di'amott, me gustaría encargar el siguiente producto: ${cleanQuery}`;
-    const whatsappUrl = `https://wa.me/573170593785?text=${encodeURIComponent(message)}`;
-
-    const isMobileOrWebView =
-      typeof window !== "undefined" &&
-      /iPhone|iPad|iPod|Android|Instagram|FBAN|FBAV|TikTok/i.test(navigator.userAgent);
-
-    if (isMobileOrWebView) {
-      window.location.href = whatsappUrl;
-    } else {
-      const win = window.open(whatsappUrl, "_blank", "noopener,noreferrer");
-      if (!win || win.closed || typeof win.closed === "undefined") {
-        window.location.href = whatsappUrl;
-      }
-    }
+    openWhatsAppChat(message);
     setProductQuery("");
   };
 
@@ -90,6 +77,7 @@ export default function SpecialOrder() {
                   id="special-order-query"
                   name="productQuery"
                   aria-label="Nombre o referencia del producto a encargar"
+                  maxLength={200}
                   value={productQuery}
                   onChange={(e) => {
                     setProductQuery(e.target.value);

@@ -4,6 +4,14 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import Papa from "papaparse";
 import { BRAND, Product, HeroConfig } from "@/lib/constants";
 import { formatCurrency } from "@/lib/formatters";
+import {
+  normalizeCleanText,
+  parseBooleanFlag,
+  parseAvailability,
+  sanitizeHref,
+  sanitizeText,
+} from "@/lib/catalog-utils";
+import { optimizeCloudinaryUrl, optimizeCloudinaryVideoUrl } from "@/lib/cloudinary";
 
 interface RawHeroRow {
   activo?: string | boolean;
@@ -56,21 +64,6 @@ const CatalogContext = createContext<CatalogContextType | undefined>(undefined);
 
 export { formatCurrency as formatPrice };
 
-import {
-  normalizeCleanText,
-  parseBooleanFlag,
-  parseAvailability,
-} from "@/lib/catalog-utils";
-import { optimizeCloudinaryUrl } from "@/lib/cloudinary";
-
-// Sanitizador básico contra inyección XSS
-function sanitizeText(input: string | undefined): string {
-  if (!input) return "";
-  return String(input)
-    .replace(/[<>]/g, "")
-    .trim();
-}
-
 const DEFAULT_HERO_CONFIG: HeroConfig = {
   activo: true,
   tipo_fondo: "video",
@@ -81,8 +74,8 @@ const DEFAULT_HERO_CONFIG: HeroConfig = {
   enlace_boton: "/#imperdibles",
 };
 
-const CATALOG_STORAGE_KEY = "diamott_catalog_cache_v2";
-const HERO_STORAGE_KEY = "diamott_hero_cache_v2";
+const CATALOG_STORAGE_KEY = "diamott_catalog_cache_v3";
+const HERO_STORAGE_KEY = "diamott_hero_cache_v3";
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutos de caché local
 
 interface CatalogCachePayload {
@@ -103,7 +96,12 @@ function readCatalogCache(): CatalogCachePayload | null {
     const raw = sessionStorage.getItem(CATALOG_STORAGE_KEY);
     if (!raw) return null;
     const parsed: CatalogCachePayload = JSON.parse(raw);
-    if (parsed && Array.isArray(parsed.products) && Date.now() - parsed.timestamp < CACHE_TTL_MS) {
+    if (
+      parsed &&
+      Array.isArray(parsed.products) &&
+      parsed.products.length > 0 &&
+      Date.now() - parsed.timestamp < CACHE_TTL_MS
+    ) {
       return parsed;
     }
   } catch {
@@ -118,7 +116,12 @@ function readHeroCache(): HeroCachePayload | null {
     const raw = sessionStorage.getItem(HERO_STORAGE_KEY);
     if (!raw) return null;
     const parsed: HeroCachePayload = JSON.parse(raw);
-    if (parsed && Array.isArray(parsed.heroSlides) && Date.now() - parsed.timestamp < CACHE_TTL_MS) {
+    if (
+      parsed &&
+      Array.isArray(parsed.heroSlides) &&
+      parsed.heroSlides.length > 0 &&
+      Date.now() - parsed.timestamp < CACHE_TTL_MS
+    ) {
       return parsed;
     }
   } catch {
@@ -128,20 +131,13 @@ function readHeroCache(): HeroCachePayload | null {
 }
 
 export function CatalogProvider({ children }: { children: React.ReactNode }) {
-  // Inicialización perezosa desde caché de sessionStorage para 0ms de espera y cero parpadeo
-  const initialCatalog = readCatalogCache();
-  const initialHero = readHeroCache();
-
-  const [products, setProducts] = useState<Product[]>(() => initialCatalog?.products || []);
-  const [creatorImageUrl, setCreatorImageUrl] = useState<string | null>(
-    () => initialCatalog?.creatorImageUrl || null
-  );
-  const [heroConfig, setHeroConfig] = useState<HeroConfig>(
-    () => initialHero?.heroConfig || DEFAULT_HERO_CONFIG
-  );
-  const [heroSlides, setHeroSlides] = useState<HeroConfig[]>(() => initialHero?.heroSlides || []);
-  const [isHeroLoading, setIsHeroLoading] = useState<boolean>(() => !initialHero);
-  const [isLoading, setIsLoading] = useState<boolean>(() => !initialCatalog);
+  // Inicialización idéntica en SSR y primer render del cliente para evitar Hydration Mismatch
+  const [products, setProducts] = useState<Product[]>([]);
+  const [creatorImageUrl, setCreatorImageUrl] = useState<string | null>(null);
+  const [heroConfig, setHeroConfig] = useState<HeroConfig>(DEFAULT_HERO_CONFIG);
+  const [heroSlides, setHeroSlides] = useState<HeroConfig[]>([]);
+  const [isHeroLoading, setIsHeroLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [reloadTrigger, setReloadTrigger] = useState<number>(0);
@@ -160,13 +156,15 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let isCancelled = false;
+    const controller = new AbortController();
 
     async function fetchCatalogData() {
-      // 1. Si ya tenemos caché válida y no es un refresco manual deliberado, no hacer fetch
+      // 1. Si hay caché válida en sessionStorage y no es recarga forzada, hidratar sin peticiones de red
       const cachedCatalog = readCatalogCache();
       if (cachedCatalog && reloadTrigger === 0) {
         setProducts(cachedCatalog.products);
         setCreatorImageUrl(cachedCatalog.creatorImageUrl);
+        setError(null);
         setIsLoading(false);
         return;
       }
@@ -174,120 +172,120 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
       try {
         let catalogData: { products: Product[]; creatorImageUrl: string | null } | null = null;
 
-        // Intentar primero el endpoint de Edge / Cloudflare Pages Functions (/api/catalog)
-        try {
-          const apiRes = await fetch("/api/catalog");
-          if (apiRes.ok) {
-            const json = await apiRes.json();
-            if (json && Array.isArray(json.products)) {
-              catalogData = {
-                products: json.products,
-                creatorImageUrl: json.creatorImageUrl || null,
-              };
+        // Consultar el endpoint seguro de Cloudflare Pages Functions (/api/catalog)
+        const apiRes = await fetch("/api/catalog", { signal: controller.signal });
+        if (apiRes.ok) {
+          const json = await apiRes.json();
+          if (json && Array.isArray(json.products)) {
+            catalogData = {
+              products: json.products,
+              creatorImageUrl: json.creatorImageUrl || null,
+            };
+          }
+        } else if (process.env.NODE_ENV === "development") {
+          // Solo en desarrollo local (`next dev` sin Cloudflare Functions) si se define variable de entorno local
+          const devCsvUrl = process.env.NEXT_PUBLIC_DEV_SHEETS_CSV_URL;
+          if (devCsvUrl) {
+            const devRes = await fetch(devCsvUrl, { signal: controller.signal });
+            if (devRes.ok) {
+              const csvText = await devRes.text();
+              if (!isCancelled) {
+                const results = Papa.parse<RawProductRow>(csvText, {
+                  header: true,
+                  skipEmptyLines: "greedy",
+                  dynamicTyping: false,
+                  transformHeader: (header: string) =>
+                    normalizeCleanText(header).toLowerCase().replace(/\s+/g, "_"),
+                  transform: (val: string) => (typeof val === "string" ? val.trim() : val),
+                });
+
+                const creatorRow = results.data.find(
+                  (row) =>
+                    sanitizeText(row.id).toLowerCase() === "config_creadora" ||
+                    sanitizeText(row.pagina).toLowerCase() === "config"
+                );
+                const rawCreatorImg = sanitizeText(
+                  creatorRow?.imagen_principal_url || creatorRow?.imagen_url
+                );
+                const cImg =
+                  rawCreatorImg.startsWith("http://") || rawCreatorImg.startsWith("https://")
+                    ? optimizeCloudinaryUrl(rawCreatorImg)
+                    : null;
+
+                const parsedProducts: Product[] = results.data
+                  .filter((row) => {
+                    if (!row.id || !row.nombre_producto) return false;
+                    if (
+                      sanitizeText(row.id).toLowerCase() === "config_creadora" ||
+                      sanitizeText(row.pagina).toLowerCase() === "config"
+                    ) {
+                      return false;
+                    }
+                    return parseAvailability(row.disponible);
+                  })
+                  .map((row, index) => {
+                    const rawPriceStr = String(row.precio ?? "0").trim();
+                    const withoutDecimals = rawPriceStr.replace(/[.,]\d{2}$/, "");
+                    const cleanDigits = withoutDecimals.replace(/[^0-9]/g, "");
+                    const numericPrice = parseInt(cleanDigits, 10) || 0;
+
+                    const rawRating = parseFloat(String(row.calificacion ?? "5").replace(",", "."));
+                    const numericRating = Math.min(5, Math.max(1, isNaN(rawRating) ? 5 : rawRating));
+                    const numericReviews = parseInt(String(row.numero_resenas ?? "0"), 10) || 0;
+
+                    const rawMainImg = sanitizeText(row.imagen_principal_url || row.imagen_url);
+                    const isMainValid =
+                      rawMainImg.startsWith("http://") || rawMainImg.startsWith("https://");
+                    const mainImageUrl = isMainValid
+                      ? optimizeCloudinaryUrl(rawMainImg)
+                      : BRAND.fallbackImageUrl;
+
+                    const rawSecImg = sanitizeText(row.imagen_secundaria_url);
+                    const isSecValid =
+                      rawSecImg.startsWith("http://") || rawSecImg.startsWith("https://");
+                    const secondaryImageUrl = isSecValid
+                      ? optimizeCloudinaryUrl(rawSecImg)
+                      : undefined;
+
+                    return {
+                      id: sanitizeText(row.id) || `prod-${index}`,
+                      nombre_producto: sanitizeText(row.nombre_producto),
+                      pagina: sanitizeText(row.pagina),
+                      subcategoria: sanitizeText(row.subcategoria),
+                      precio: numericPrice,
+                      precioFormateado: formatCurrency(numericPrice),
+                      calificacion: numericRating,
+                      numero_resenas: numericReviews,
+                      imagen_principal_url: mainImageUrl,
+                      imagen_secundaria_url: secondaryImageUrl,
+                      imagen_url: mainImageUrl,
+                      descripcion_corta: sanitizeText(row.descripcion_corta),
+                      disponible: true,
+                      es_nuevo: parseBooleanFlag(row.es_nuevo),
+                      es_mas_vendido: parseBooleanFlag(row.es_mas_vendido),
+                      es_promocion_banner: parseBooleanFlag(row.es_promocion_banner),
+                    };
+                  });
+
+                catalogData = { products: parsedProducts, creatorImageUrl: cImg };
+              }
             }
           }
-        } catch {
-          // Fallback en desarrollo local sin Cloudflare Functions
         }
 
-        // Si el endpoint de API no está activo (ej. dev local), fallback a Google Sheets CSV directo
+        if (isCancelled) return;
+
         if (!catalogData) {
-          const response = await fetch(BRAND.sheetsCsvUrl);
-          if (!response.ok) {
-            throw new Error(`Error al descargar el catálogo CSV (${response.status})`);
-          }
-
-          const csvText = await response.text();
-          if (isCancelled) return;
-
-          const results = Papa.parse<RawProductRow>(csvText, {
-            header: true,
-            skipEmptyLines: "greedy",
-            dynamicTyping: false,
-            transformHeader: (header: string) =>
-              normalizeCleanText(header).toLowerCase().replace(/\s+/g, "_"),
-            transform: (val: string) => (typeof val === "string" ? val.trim() : val),
-          });
-
-          const creatorRow = results.data.find(
-            (row) =>
-              sanitizeText(row.id).toLowerCase() === "config_creadora" ||
-              sanitizeText(row.pagina).toLowerCase() === "config"
-          );
-          const rawCreatorImg = sanitizeText(
-            creatorRow?.imagen_principal_url || creatorRow?.imagen_url
-          );
-          const cImg =
-            rawCreatorImg.startsWith("http://") || rawCreatorImg.startsWith("https://")
-              ? optimizeCloudinaryUrl(rawCreatorImg)
-              : null;
-
-          const parsedProducts: Product[] = results.data
-            .filter((row) => {
-              if (!row.id || !row.nombre_producto) return false;
-              if (
-                sanitizeText(row.id).toLowerCase() === "config_creadora" ||
-                sanitizeText(row.pagina).toLowerCase() === "config"
-              ) {
-                return false;
-              }
-              return parseAvailability(row.disponible);
-            })
-            .map((row, index) => {
-              const rawPriceStr = String(row.precio ?? "0").trim();
-              const withoutDecimals = rawPriceStr.replace(/[.,]\d{2}$/, "");
-              const cleanDigits = withoutDecimals.replace(/[^0-9]/g, "");
-              const numericPrice = parseInt(cleanDigits, 10) || 0;
-
-              const rawRating = parseFloat(String(row.calificacion ?? "5").replace(",", "."));
-              const numericRating = Math.min(5, Math.max(1, isNaN(rawRating) ? 5 : rawRating));
-              const numericReviews = parseInt(String(row.numero_resenas ?? "0"), 10) || 0;
-
-              const rawMainImg = sanitizeText(row.imagen_principal_url || row.imagen_url);
-              const isMainValid =
-                rawMainImg.startsWith("http://") || rawMainImg.startsWith("https://");
-              const mainImageUrl = isMainValid
-                ? optimizeCloudinaryUrl(rawMainImg)
-                : BRAND.fallbackImageUrl;
-
-              const rawSecImg = sanitizeText(row.imagen_secundaria_url);
-              const isSecValid =
-                rawSecImg.startsWith("http://") || rawSecImg.startsWith("https://");
-              const secondaryImageUrl = isSecValid
-                ? optimizeCloudinaryUrl(rawSecImg)
-                : undefined;
-
-              return {
-                id: sanitizeText(row.id) || `prod-${index}`,
-                nombre_producto: sanitizeText(row.nombre_producto),
-                pagina: sanitizeText(row.pagina),
-                subcategoria: sanitizeText(row.subcategoria),
-                precio: numericPrice,
-                precioFormateado: formatCurrency(numericPrice),
-                calificacion: numericRating,
-                numero_resenas: numericReviews,
-                imagen_principal_url: mainImageUrl,
-                imagen_secundaria_url: secondaryImageUrl,
-                imagen_url: mainImageUrl,
-                descripcion_corta: sanitizeText(row.descripcion_corta),
-                disponible: true,
-                es_nuevo: parseBooleanFlag(row.es_nuevo),
-                es_mas_vendido: parseBooleanFlag(row.es_mas_vendido),
-                es_promocion_banner: parseBooleanFlag(row.es_promocion_banner),
-              };
-            });
-
-          catalogData = { products: parsedProducts, creatorImageUrl: cImg };
+          throw new Error("No se pudo conectar con el servicio de catálogo");
         }
-
-        if (isCancelled || !catalogData) return;
 
         setProducts(catalogData.products);
         setCreatorImageUrl(catalogData.creatorImageUrl);
         setError(null);
         setIsLoading(false);
 
-        if (typeof window !== "undefined") {
+        // Solo cachear en sessionStorage si se recibieron productos válidos
+        if (typeof window !== "undefined" && catalogData.products.length > 0) {
           try {
             sessionStorage.setItem(
               CATALOG_STORAGE_KEY,
@@ -303,8 +301,9 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (err: unknown) {
         if (isCancelled) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
         console.error("Error al cargar inventario:", err);
-        setError(err instanceof Error ? err.message : "Error al conectar con Google Sheets");
+        setError(err instanceof Error ? err.message : "Error al cargar el catálogo");
         setIsLoading(false);
       }
     }
@@ -321,80 +320,83 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
       try {
         let heroData: { heroSlides: HeroConfig[]; heroConfig: HeroConfig } | null = null;
 
-        // Intentar primero el endpoint de Edge (/api/hero)
-        try {
-          const heroApiRes = await fetch("/api/hero");
-          if (heroApiRes.ok) {
-            const json = await heroApiRes.json();
-            if (json && Array.isArray(json.heroSlides)) {
-              heroData = {
-                heroSlides: json.heroSlides,
-                heroConfig: json.heroConfig || DEFAULT_HERO_CONFIG,
-              };
+        const heroApiRes = await fetch("/api/hero", { signal: controller.signal });
+        if (heroApiRes.ok) {
+          const json = await heroApiRes.json();
+          if (json && Array.isArray(json.heroSlides)) {
+            heroData = {
+              heroSlides: json.heroSlides.map((slide: HeroConfig) => ({
+                ...slide,
+                enlace_boton: sanitizeHref(slide.enlace_boton, DEFAULT_HERO_CONFIG.enlace_boton),
+              })),
+              heroConfig: json.heroConfig || DEFAULT_HERO_CONFIG,
+            };
+          }
+        } else if (process.env.NODE_ENV === "development") {
+          const devHeroUrl = process.env.NEXT_PUBLIC_DEV_SHEETS_HERO_CSV_URL;
+          if (devHeroUrl) {
+            const heroResponse = await fetch(devHeroUrl, { signal: controller.signal });
+            if (heroResponse.ok) {
+              const heroCsvText = await heroResponse.text();
+              if (!isCancelled) {
+                const heroResults = Papa.parse<RawHeroRow>(heroCsvText, {
+                  header: true,
+                  skipEmptyLines: "greedy",
+                  dynamicTyping: false,
+                  transformHeader: (header: string) =>
+                    normalizeCleanText(header).toLowerCase().replace(/\s+/g, "_"),
+                  transform: (val: string) => (typeof val === "string" ? val.trim() : val),
+                });
+
+                const activeRows = (heroResults.data || []).filter(
+                  (row) => row && parseBooleanFlag(row.activo)
+                );
+
+                const parsedSlides: HeroConfig[] = activeRows.map((row) => {
+                  const rawMedia = sanitizeText(row.media_url);
+                  const isValidMedia =
+                    (rawMedia.startsWith("http://") || rawMedia.startsWith("https://")) &&
+                    !rawMedia.includes("[PEGAR");
+
+                  const fondoLower = sanitizeText(row.tipo_fondo).toLowerCase();
+                  const isVideo =
+                    fondoLower === "video" ||
+                    rawMedia.endsWith(".mp4") ||
+                    rawMedia.endsWith(".webm") ||
+                    rawMedia.includes("/video/");
+
+                  const optimizedMedia = isValidMedia
+                    ? isVideo
+                      ? optimizeCloudinaryVideoUrl(rawMedia)
+                      : optimizeCloudinaryUrl(rawMedia)
+                    : "";
+
+                  return {
+                    activo: true,
+                    tipo_fondo: (isVideo ? "video" : "imagen") as "video" | "imagen",
+                    media_url: optimizedMedia,
+                    titulo: sanitizeText(row.titulo) || DEFAULT_HERO_CONFIG.titulo,
+                    subtitulo: sanitizeText(row.subtitulo) || DEFAULT_HERO_CONFIG.subtitulo,
+                    texto_boton: sanitizeText(row.texto_boton) || DEFAULT_HERO_CONFIG.texto_boton,
+                    enlace_boton: sanitizeHref(row.enlace_boton, DEFAULT_HERO_CONFIG.enlace_boton),
+                  };
+                });
+
+                const primaryHero = parsedSlides.length > 0 ? parsedSlides[0] : DEFAULT_HERO_CONFIG;
+                heroData = {
+                  heroSlides: parsedSlides.length > 0 ? parsedSlides : [DEFAULT_HERO_CONFIG],
+                  heroConfig: primaryHero,
+                };
+              }
             }
           }
-        } catch {
-          // Fallback en desarrollo local
         }
+
+        if (isCancelled) return;
 
         if (!heroData) {
-          const heroResponse = await fetch(BRAND.heroSheetsCsvUrl);
-          if (heroResponse.ok) {
-            const heroCsvText = await heroResponse.text();
-            if (!isCancelled) {
-              const heroResults = Papa.parse<RawHeroRow>(heroCsvText, {
-                header: true,
-                skipEmptyLines: "greedy",
-                dynamicTyping: false,
-                transformHeader: (header: string) =>
-                  normalizeCleanText(header).toLowerCase().replace(/\s+/g, "_"),
-                transform: (val: string) => (typeof val === "string" ? val.trim() : val),
-              });
-
-              const activeRows = (heroResults.data || []).filter(
-                (row) => row && parseBooleanFlag(row.activo)
-              );
-
-              const parsedSlides: HeroConfig[] = activeRows.map((row) => {
-                const rawMedia = sanitizeText(row.media_url);
-                const isValidMedia =
-                  (rawMedia.startsWith("http://") || rawMedia.startsWith("https://")) &&
-                  !rawMedia.includes("[PEGAR");
-
-                const fondoLower = sanitizeText(row.tipo_fondo).toLowerCase();
-                const isVideo =
-                  fondoLower === "video" ||
-                  rawMedia.endsWith(".mp4") ||
-                  rawMedia.endsWith(".webm") ||
-                  rawMedia.includes("/video/");
-
-                const optimizedMedia = isValidMedia
-                  ? isVideo
-                    ? rawMedia
-                    : optimizeCloudinaryUrl(rawMedia)
-                  : "";
-
-                return {
-                  activo: true,
-                  tipo_fondo: (isVideo ? "video" : "imagen") as "video" | "imagen",
-                  media_url: optimizedMedia,
-                  titulo: sanitizeText(row.titulo) || DEFAULT_HERO_CONFIG.titulo,
-                  subtitulo: sanitizeText(row.subtitulo) || DEFAULT_HERO_CONFIG.subtitulo,
-                  texto_boton: sanitizeText(row.texto_boton) || DEFAULT_HERO_CONFIG.texto_boton,
-                  enlace_boton: sanitizeText(row.enlace_boton) || DEFAULT_HERO_CONFIG.enlace_boton,
-                };
-              });
-
-              const primaryHero = parsedSlides.length > 0 ? parsedSlides[0] : DEFAULT_HERO_CONFIG;
-              heroData = {
-                heroSlides: parsedSlides.length > 0 ? parsedSlides : [DEFAULT_HERO_CONFIG],
-                heroConfig: primaryHero,
-              };
-            }
-          }
-        }
-
-        if (isCancelled || !heroData) {
+          setHeroSlides([DEFAULT_HERO_CONFIG]);
+          setHeroConfig(DEFAULT_HERO_CONFIG);
           setIsHeroLoading(false);
           return;
         }
@@ -403,7 +405,7 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
         setHeroConfig(heroData.heroConfig);
         setIsHeroLoading(false);
 
-        if (typeof window !== "undefined") {
+        if (typeof window !== "undefined" && heroData.heroSlides.length > 0) {
           try {
             sessionStorage.setItem(
               HERO_STORAGE_KEY,
@@ -418,7 +420,11 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } catch (heroErr) {
-        console.warn("Aviso: No se pudo cargar el banner hero:", heroErr);
+        if (isCancelled) return;
+        if (heroErr instanceof DOMException && heroErr.name === "AbortError") return;
+        console.warn("Aviso: Usando configuración Hero predeterminada.");
+        setHeroSlides([DEFAULT_HERO_CONFIG]);
+        setHeroConfig(DEFAULT_HERO_CONFIG);
         setIsHeroLoading(false);
       }
     }
@@ -428,6 +434,7 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       isCancelled = true;
+      controller.abort();
     };
   }, [reloadTrigger]);
 
@@ -470,17 +477,19 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
     [products]
   );
 
-  // La promoción activa selecciona la más recientemente configurada (compatibilidad)
-  const promoProduct = useMemo(
-    () => [...products].reverse().find((p) => p.es_promocion_banner) || null,
-    [products]
-  );
+  // Producto estrella para la sección editorial "Los Imperdibles"
+  const promoProduct = useMemo(() => {
+    const explicitPromo = products.find((p) => p.es_promocion_banner);
+    if (explicitPromo) return explicitPromo;
+    if (bestSellerProducts.length > 0) return bestSellerProducts[0];
+    if (products.length > 0) return products[0];
+    return null;
+  }, [products, bestSellerProducts]);
 
   // Todos los productos de "Los Imperdibles" (marcados en Google Sheets con es_promocion_banner)
   const featuredImperdibles = useMemo(() => {
     const marked = products.filter((p) => p.es_promocion_banner);
     if (marked.length > 0) return marked;
-    // Si ninguno está marcado explícitamente, tomar los más vendidos como respaldo
     return products.filter((p) => p.es_mas_vendido);
   }, [products]);
 

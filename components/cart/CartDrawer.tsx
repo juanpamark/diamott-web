@@ -28,27 +28,27 @@ export default function CartDrawer() {
     metodoPago: "Nequi",
   });
   const [isTermsOpen, setIsTermsOpen] = useState(false);
+  const [failedThumbIds, setFailedThumbIds] = useState<{ [id: string]: boolean }>({});
 
   // Bloquear scroll de la página cuando el Drawer esté abierto
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "unset";
-    }
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "unset";
+      document.body.style.overflow = prevOverflow;
     };
   }, [isOpen]);
 
-  // Tecla Escape para cerrar
+  // Tecla Escape para cerrar (priorizando TermsModal si está abierto)
   useEffect(() => {
+    if (!isOpen || isTermsOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") closeCart();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [closeCart]);
+  }, [isOpen, isTermsOpen, closeCart]);
 
   if (!isOpen) return null;
 
@@ -125,13 +125,21 @@ export default function CartDrawer() {
                       <div className="relative w-20 h-20 aspect-square rounded-sm overflow-hidden bg-[#FAF9F7] shrink-0 border border-neutral-100">
                         <Image
                           src={
-                            item.product.imagen_principal_url ||
-                            item.product.imagen_url ||
-                            BRAND.fallbackImageUrl
+                            failedThumbIds[item.product.id]
+                              ? BRAND.fallbackImageUrl
+                              : item.product.imagen_principal_url ||
+                                item.product.imagen_url ||
+                                BRAND.fallbackImageUrl
                           }
                           alt={item.product.nombre_producto}
                           fill
                           sizes="80px"
+                          onError={() =>
+                            setFailedThumbIds((prev) => ({
+                              ...prev,
+                              [item.product.id]: true,
+                            }))
+                          }
                           className="object-contain p-1"
                         />
                       </div>
@@ -251,10 +259,17 @@ export default function CartDrawer() {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] uppercase tracking-wider text-neutral-600 font-medium mb-1.5">
+                    <span
+                      id="payment-method-label"
+                      className="block text-[11px] uppercase tracking-wider text-neutral-600 font-medium mb-1.5"
+                    >
                       Método de pago preferido
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
+                    </span>
+                    <div
+                      role="group"
+                      aria-labelledby="payment-method-label"
+                      className="grid grid-cols-3 gap-2"
+                    >
                       {PAYMENT_METHODS.map((method) => {
                         const isSelected = formData.metodoPago === method;
                         return (

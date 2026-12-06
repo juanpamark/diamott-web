@@ -1,4 +1,4 @@
-import { optimizeCloudinaryUrl } from "@/lib/cloudinary";
+import { optimizeCloudinaryUrl, optimizeCloudinaryVideoUrl } from "@/lib/cloudinary";
 
 export const BRAND = {
   name: "Di'amott",
@@ -6,16 +6,8 @@ export const BRAND = {
   instagramUrl: "https://www.instagram.com/diamott_beauty?xtok=MXhvdXo0aGFlNGNydw==",
   officialLogoUrl: optimizeCloudinaryUrl("https://res.cloudinary.com/xdjdubsz/image/upload/v1792697255/clogodia.png"),
   fallbackImageUrl: optimizeCloudinaryUrl("https://res.cloudinary.com/xdjdubsz/image/upload/v1792697255/clogodia.png"),
-  heroVideoUrl: "https://res.cloudinary.com/xdjdubsz/video/upload/v1792198504/hero2.mp4",
+  heroVideoUrl: optimizeCloudinaryVideoUrl("https://res.cloudinary.com/xdjdubsz/video/upload/v1792198504/hero2.mp4"),
   whatsappNumber: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "+573170593785",
-  whatsappCheckoutUrl: "https://wa.me/573170593785",
-  // Fallbacks de solo lectura para desarrollo local sin Cloudflare Functions
-  sheetsCsvUrl:
-    process.env.NEXT_PUBLIC_SHEETS_CSV_URL ||
-    "https://docs.google.com/spreadsheets/d/e/2PACX-1vQm6VelNXSvA07xJ_p4nYWfc_GHHpBtKuE7UfiQAJCbBWrCYiLVdC49V9e9n0zb6ULapqOrTuP4b9AZ/pub?output=csv",
-  heroSheetsCsvUrl:
-    process.env.NEXT_PUBLIC_SHEETS_HERO_CSV_URL ||
-    "https://docs.google.com/spreadsheets/d/e/2PACX-1vQm6VelNXSvA07xJ_p4nYWfc_GHHpBtKuE7UfiQAJCbBWrCYiLVdC49V9e9n0zb6ULapqOrTuP4b9AZ/pub?gid=95694404&single=true&output=csv",
 };
 
 export interface HeroConfig {

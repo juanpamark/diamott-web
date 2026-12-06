@@ -4,6 +4,40 @@
  */
 
 /**
+ * Sanitizador básico de texto proveniente de hojas de cálculo contra caracteres HTML.
+ */
+export function sanitizeText(input: unknown): string {
+  if (input === null || input === undefined) return "";
+  return String(input)
+    .replace(/[<>]/g, "")
+    .trim();
+}
+
+/**
+ * Valida que un enlace proveniente de fuentes externas tenga un esquema seguro
+ * (ruta relativa `/` o `http(s)://`), previniendo esquemas peligrosos como `javascript:`.
+ */
+export function sanitizeHref(input: unknown, fallback: string = "/"): string {
+  const clean = sanitizeText(input);
+  if (!clean) return fallback;
+
+  if (clean.startsWith("/") && !clean.startsWith("//")) {
+    return clean;
+  }
+
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    // URL inválida
+  }
+
+  return fallback;
+}
+
+/**
  * Normaliza un texto eliminando tildes, diacríticos y caracteres invisibles.
  */
 export function normalizeCleanText(text: unknown): string {
@@ -38,7 +72,8 @@ export function parseBooleanFlag(val: unknown): boolean {
     s === "YES" ||
     s === "Y" ||
     s === "X" ||
-    raw.startsWith("S") && !raw.startsWith("SIN")
+    s === "ACTIVO" ||
+    (raw.startsWith("S") && !raw.startsWith("SIN"))
   );
 }
 
@@ -76,21 +111,37 @@ export function parseAvailability(val: unknown): boolean {
 /**
  * Comparador inteligente de subcategorías.
  * Permite que filtros como "Rostro" o "Cuerpo" coincidan con productos etiquetados como "rostro y cuerpo",
- * o "ojos y cejas" con "Ojos y cejas", etc.
+ * o que filtros transversales ("Capilar", "Fragancias & Splashes") coincidan también con su página origen.
  */
-export function matchesSubcategory(productSubcat: string | undefined, filter: string): boolean {
+export function matchesSubcategory(
+  productSubcat: string | undefined,
+  filter: string,
+  productPage?: string
+): boolean {
   const normFilter = normalizeCleanText(filter).toLowerCase();
   if (!normFilter || normFilter === "todo" || normFilter === "todos") return true;
 
   const normSub = normalizeCleanText(productSubcat).toLowerCase();
+  const normPage = normalizeCleanText(productPage).toLowerCase();
 
   // Alias para cuidado personal
-  if (normFilter === "facial" && (normSub.includes("rostro") || normSub.includes("facial"))) return true;
-  if (normFilter === "corporal" && (normSub.includes("cuerpo") || normSub.includes("corporal"))) return true;
-  if (normFilter === "capilar" && (normSub.includes("capilar") || normSub.includes("cabello"))) return true;
+  if (normFilter === "facial" && (normSub.includes("rostro") || normSub.includes("facial"))) {
+    return true;
+  }
+  if (normFilter === "corporal" && (normSub.includes("cuerpo") || normSub.includes("corporal"))) {
+    return true;
+  }
+  if (
+    normFilter === "capilar" &&
+    (normSub.includes("capilar") || normSub.includes("cabello") || normPage === "capilar")
+  ) {
+    return true;
+  }
   if (
     (normFilter.includes("fragancia") || normFilter.includes("splash")) &&
-    (normSub.includes("fragancia") || normSub.includes("splash"))
+    (normSub.includes("fragancia") ||
+      normSub.includes("splash") ||
+      normPage.includes("fragancia"))
   ) {
     return true;
   }

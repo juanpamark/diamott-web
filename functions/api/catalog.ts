@@ -1,72 +1,59 @@
 import Papa from "papaparse";
+import {
+  normalizeCleanText,
+  parseAvailability,
+  parseBooleanFlag,
+  sanitizeText,
+} from "../../lib/catalog-utils";
+import { optimizeCloudinaryUrl } from "../../lib/cloudinary";
+import { formatCurrency } from "../../lib/formatters";
 
 interface Env {
   SHEETS_CSV_URL?: string;
 }
 
-const DEFAULT_SHEET_URL =
-  "https://docs.google.com/spreadsheets/d/e/2PACX-1vQm6VelNXSvA07xJ_p4nYWfc_GHHpBtKuE7UfiQAJCbBWrCYiLVdC49V9e9n0zb6ULapqOrTuP4b9AZ/pub?output=csv";
-
-function cleanText(input: unknown): string {
-  if (!input) return "";
-  return String(input)
-    .replace(/[<>]/g, "")
-    .trim();
-}
-
-function parseBoolean(val: unknown): boolean {
-  if (typeof val === "boolean") return val;
-  if (!val) return false;
-  const str = String(val).trim().toLowerCase();
-  return (
-    str === "sí" ||
-    str === "si" ||
-    str === "true" ||
-    str === "1" ||
-    str === "yes" ||
-    str === "activo"
-  );
-}
-
-function parseAvailability(val: unknown): boolean {
-  if (val === undefined || val === null) return true;
-  const str = String(val).trim().toLowerCase();
-  if (str === "" || str === "sí" || str === "si" || str === "true" || str === "1") return true;
-  if (str === "no" || str === "false" || str === "0" || str === "agotado") return false;
-  return true;
-}
-
-function formatCurrencyCop(amount: number): string {
-  return new Intl.NumberFormat("es-CO", {
-    style: "currency",
-    currency: "COP",
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
-
-function optimizeCloudinary(url: string | undefined): string {
-  if (!url || typeof url !== "string") return "";
-  if (!url.includes("res.cloudinary.com") || !url.includes("/image/upload/")) return url;
-  if (url.includes("f_auto") || url.includes("q_auto")) return url;
-  return url.replace("/image/upload/", "/image/upload/f_auto,q_auto/");
-}
+const FALLBACK_IMAGE_URL = optimizeCloudinaryUrl(
+  "https://res.cloudinary.com/xdjdubsz/image/upload/v1792697255/clogodia.png"
+);
 
 export async function onRequestGet(context: { request: Request; env: Env }) {
-  const sheetUrl = context.env?.SHEETS_CSV_URL || DEFAULT_SHEET_URL;
+  const sheetUrl = context.env?.SHEETS_CSV_URL?.trim();
+
+  if (!sheetUrl) {
+    return new Response(
+      JSON.stringify({
+        error: "Variable de entorno SHEETS_CSV_URL no configurada en Cloudflare Pages.",
+      }),
+      {
+        status: 503,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      }
+    );
+  }
 
   try {
     const res = await fetch(sheetUrl, {
       headers: {
         Accept: "text/csv, text/plain, */*",
       },
+      signal: AbortSignal.timeout(8000),
     });
 
-    if (!res.ok) {
+    const contentType = res.headers.get("content-type") || "";
+    if (!res.ok || contentType.includes("text/html")) {
       return new Response(
-        JSON.stringify({ error: `Google Sheets devolvió status ${res.status}` }),
+        JSON.stringify({
+          error: `Origen de catálogo no disponible (${res.status})`,
+        }),
         {
-          status: res.status,
-          headers: { "Content-Type": "application/json; charset=utf-8" },
+          status: res.ok ? 502 : res.status,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store",
+          },
         }
       );
     }
@@ -77,35 +64,31 @@ export async function onRequestGet(context: { request: Request; env: Env }) {
       skipEmptyLines: "greedy",
       dynamicTyping: false,
       transformHeader: (header: string) =>
-        header
-          .normalize("NFD")
-          .replace(/[\u0300-\u036f]/g, "")
-          .toLowerCase()
-          .replace(/\s+/g, "_")
-          .trim(),
+        normalizeCleanText(header).toLowerCase().replace(/\s+/g, "_"),
+      transform: (val: string) => (typeof val === "string" ? val.trim() : val),
     });
 
     // 1. Identificar fila de configuración de la creadora si existe
     const creatorRow = results.data.find(
       (row) =>
-        cleanText(row.id).toLowerCase() === "config_creadora" ||
-        cleanText(row.pagina).toLowerCase() === "config"
+        sanitizeText(row.id).toLowerCase() === "config_creadora" ||
+        sanitizeText(row.pagina).toLowerCase() === "config"
     );
-    const rawCreatorImg = cleanText(
+    const rawCreatorImg = sanitizeText(
       creatorRow?.imagen_principal_url || creatorRow?.imagen_url
     );
     const creatorImageUrl =
       rawCreatorImg.startsWith("http://") || rawCreatorImg.startsWith("https://")
-        ? optimizeCloudinary(rawCreatorImg)
+        ? optimizeCloudinaryUrl(rawCreatorImg)
         : null;
 
-    // 2. Filtrar y sanitizar productos públicos (descartando cualquier columna privada o sensible)
+    // 2. Filtrar y sanitizar únicamente columnas públicas
     const products = results.data
       .filter((row) => {
         if (!row.id || !row.nombre_producto) return false;
         if (
-          cleanText(row.id).toLowerCase() === "config_creadora" ||
-          cleanText(row.pagina).toLowerCase() === "config"
+          sanitizeText(row.id).toLowerCase() === "config_creadora" ||
+          sanitizeText(row.pagina).toLowerCase() === "config"
         ) {
           return false;
         }
@@ -121,47 +104,55 @@ export async function onRequestGet(context: { request: Request; env: Env }) {
         const numericRating = Math.min(5, Math.max(1, isNaN(rawRating) ? 5 : rawRating));
         const numericReviews = parseInt(String(row.numero_resenas ?? "0"), 10) || 0;
 
-        const rawMain = cleanText(row.imagen_principal_url || row.imagen_url);
+        const rawMain = sanitizeText(row.imagen_principal_url || row.imagen_url);
         const isMainValid = rawMain.startsWith("http://") || rawMain.startsWith("https://");
-        const mainImageUrl = isMainValid ? optimizeCloudinary(rawMain) : "";
+        const mainImageUrl = isMainValid ? optimizeCloudinaryUrl(rawMain) : FALLBACK_IMAGE_URL;
 
-        const rawSec = cleanText(row.imagen_secundaria_url);
+        const rawSec = sanitizeText(row.imagen_secundaria_url);
         const isSecValid = rawSec.startsWith("http://") || rawSec.startsWith("https://");
-        const secondaryImageUrl = isSecValid ? optimizeCloudinary(rawSec) : undefined;
+        const secondaryImageUrl = isSecValid ? optimizeCloudinaryUrl(rawSec) : undefined;
 
         return {
-          id: cleanText(row.id) || `prod-${index}`,
-          nombre_producto: cleanText(row.nombre_producto),
-          pagina: cleanText(row.pagina),
-          subcategoria: cleanText(row.subcategoria),
+          id: sanitizeText(row.id) || `prod-${index}`,
+          nombre_producto: sanitizeText(row.nombre_producto),
+          pagina: sanitizeText(row.pagina),
+          subcategoria: sanitizeText(row.subcategoria),
           precio: numericPrice,
-          precioFormateado: formatCurrencyCop(numericPrice),
+          precioFormateado: formatCurrency(numericPrice),
           calificacion: numericRating,
           numero_resenas: numericReviews,
           imagen_principal_url: mainImageUrl,
           imagen_secundaria_url: secondaryImageUrl,
           imagen_url: mainImageUrl,
-          descripcion_corta: cleanText(row.descripcion_corta),
+          descripcion_corta: sanitizeText(row.descripcion_corta),
           disponible: true,
-          es_nuevo: parseBoolean(row.es_nuevo),
-          es_mas_vendido: parseBoolean(row.es_mas_vendido),
-          es_promocion_banner: parseBoolean(row.es_promocion_banner),
+          es_nuevo: parseBooleanFlag(row.es_nuevo),
+          es_mas_vendido: parseBooleanFlag(row.es_mas_vendido),
+          es_promocion_banner: parseBooleanFlag(row.es_promocion_banner),
         };
       });
+
+    // Evitar envenenamiento de caché CDN si el CSV llegó vacío
+    const cacheHeader =
+      products.length > 0
+        ? "public, max-age=600, s-maxage=600, stale-while-revalidate=1200"
+        : "no-store";
 
     return new Response(JSON.stringify({ products, creatorImageUrl }), {
       status: 200,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        // Cachear en Edge CDN de Cloudflare durante 10 minutos (600s)
-        "Cache-Control": "public, max-age=600, s-maxage=600, stale-while-revalidate=1200",
+        "Cache-Control": cacheHeader,
       },
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Error interno al procesar catálogo";
     return new Response(JSON.stringify({ error: message }), {
       status: 500,
-      headers: { "Content-Type": "application/json; charset=utf-8" },
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
     });
   }
 }

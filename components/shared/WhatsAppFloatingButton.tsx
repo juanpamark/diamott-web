@@ -1,12 +1,10 @@
 import React from "react";
-import { BRAND } from "@/lib/constants";
+import { buildWhatsAppUrl } from "@/lib/whatsapp";
 
 export default function WhatsAppFloatingButton() {
-  const cleanPhone = BRAND.whatsappNumber.replace(/\D/g, "");
-  const defaultMessage = encodeURIComponent(
+  const whatsappUrl = buildWhatsAppUrl(
     "Hola, quisiera más información sobre los productos de Di'amott."
   );
-  const whatsappUrl = `https://wa.me/${cleanPhone}?text=${defaultMessage}`;
 
   return (
     <aside aria-label="Contacto por WhatsApp">

@@ -6,7 +6,7 @@ import { useCatalog } from "@/context/CatalogContext";
 import ProductCard from "@/components/product/ProductCard";
 
 export default function NewArrivalsSection() {
-  const { newProducts, products } = useCatalog();
+  const { newProducts, products, isLoading } = useCatalog();
   const [viewMode, setViewMode] = useState<"carousel" | "grid">("carousel");
   const [visibleCount, setVisibleCount] = useState(4);
 
@@ -43,23 +43,41 @@ export default function NewArrivalsSection() {
         </div>
 
         {/* Modo 1: Carrusel / Slider de Movimiento Continuo Elegante */}
-        {viewMode === "carousel" && (
-          <div className="relative w-full overflow-hidden">
-            <div className="flex gap-4 sm:gap-6 w-max animate-marquee-slow hover:[animation-play-state:paused] py-2">
-              {carouselItems.map((product, idx) => (
-                <div
-                  key={`${product.id}-carousel-${idx}`}
-                  className="w-56 sm:w-64 shrink-0 transition-transform duration-300"
-                >
-                  <ProductCard product={product} index={idx % displayProducts.length} />
+        {isLoading ? (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={`new-skeleton-${i}`}
+                className="bg-white border border-neutral-100 rounded-sm overflow-hidden animate-pulse"
+              >
+                <div className="aspect-square w-full bg-neutral-100" />
+                <div className="p-3 sm:p-4 space-y-2">
+                  <div className="h-3 w-1/2 bg-neutral-100 rounded" />
+                  <div className="h-4 w-5/6 bg-neutral-100 rounded" />
+                  <div className="h-4 w-1/3 bg-neutral-100 rounded mt-3" />
                 </div>
-              ))}
-            </div>
-
-            {/* Difuminados laterales suaves para sensación infinita */}
-            <div className="pointer-events-none absolute inset-y-0 left-0 w-12 sm:w-20 bg-gradient-to-r from-[#FCFBF9] to-transparent z-10" />
-            <div className="pointer-events-none absolute inset-y-0 right-0 w-12 sm:w-20 bg-gradient-to-l from-[#FCFBF9] to-transparent z-10" />
+              </div>
+            ))}
           </div>
+        ) : (
+          viewMode === "carousel" && (
+            <div className="relative w-full overflow-hidden">
+              <div className="flex gap-4 sm:gap-6 w-max animate-marquee-slow hover:[animation-play-state:paused] py-2">
+                {carouselItems.map((product, idx) => (
+                  <div
+                    key={`${product.id}-carousel-${idx}`}
+                    className="w-56 sm:w-64 shrink-0 transition-transform duration-300"
+                  >
+                    <ProductCard product={product} index={idx % displayProducts.length} />
+                  </div>
+                ))}
+              </div>
+
+              {/* Difuminados laterales suaves para sensación infinita */}
+              <div className="pointer-events-none absolute inset-y-0 left-0 w-12 sm:w-20 bg-gradient-to-r from-[#FCFBF9] to-transparent z-10" />
+              <div className="pointer-events-none absolute inset-y-0 right-0 w-12 sm:w-20 bg-gradient-to-l from-[#FCFBF9] to-transparent z-10" />
+            </div>
+          )
         )}
 
         {/* Modo 2: Cuadrícula Progresiva (Inicial 4, carga de 4 en 4 sin saltos) */}

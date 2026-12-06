@@ -8,13 +8,18 @@ import { useCart } from "@/context/CartContext";
 import { BRAND, Product } from "@/lib/constants";
 
 export default function PromoBannerSection() {
-  const { featuredImperdibles, openQuickView } = useCatalog();
+  const { featuredImperdibles, openQuickView, isLoading } = useCatalog();
   const { addToCart } = useCart();
   const [viewMode, setViewMode] = useState<"carousel" | "grid">("carousel");
   const [visibleCount, setVisibleCount] = useState(4);
   const [addedIds, setAddedIds] = useState<{ [id: string]: boolean }>({});
+  const [failedUrls, setFailedUrls] = useState<{ [url: string]: boolean }>({});
 
-  if (featuredImperdibles.length === 0) return null;
+  if (!isLoading && featuredImperdibles.length === 0) return null;
+
+  const markImageFailed = (url: string) => {
+    setFailedUrls((prev) => ({ ...prev, [url]: true }));
+  };
 
   const handleAddToCart = (e: React.MouseEvent, product: Product) => {
     e.stopPropagation();
@@ -60,123 +65,165 @@ export default function PromoBannerSection() {
         {/* ============================================================ */}
         {/* MODO 1: CARRUSEL EN MOVIMIENTO CONTINUO (IGUAL QUE NUEVOS)   */}
         {/* ============================================================ */}
-        {viewMode === "carousel" && (
-          <div className="relative w-full overflow-hidden">
-            <div className="flex gap-4 sm:gap-6 w-max animate-marquee-slow hover:[animation-play-state:paused] py-2">
-              {carouselItems.map((product, idx) => {
-                const imgSrc =
-                  product.imagen_principal_url || product.imagen_url || BRAND.fallbackImageUrl;
-                const isJustAdded = !!addedIds[product.id];
-
-                return (
-                  <div
-                    key={`imperdible-carousel-${product.id}-${idx}`}
-                    onClick={() => openQuickView(product)}
-                    className="w-64 sm:w-72 shrink-0 flex flex-col bg-neutral-900/90 rounded-2xl border border-neutral-800 hover:border-neutral-700 overflow-hidden shadow-xl transition-all duration-300 group cursor-pointer"
-                  >
-                    {/* Imagen del producto con Adaptación Universal */}
-                    <div className="relative aspect-square w-full overflow-hidden bg-neutral-950">
-                      <Image
-                        src={imgSrc}
-                        alt={product.nombre_producto}
-                        fill
-                        sizes="(max-width: 640px) 256px, 288px"
-                        className="object-contain p-2.5 sm:p-3 transition-transform duration-500 ease-out group-hover:scale-105"
-                      />
-                      <div className="absolute top-3 left-3">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/80 backdrop-blur-md text-[#E8C5C8] text-[9px] font-bold tracking-widest uppercase border border-white/10">
-                          <Sparkles className="w-2.5 h-2.5 text-[#D89BA3]" />
-                          <span>Imperdible</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Información del producto */}
-                    <div className="p-4 sm:p-5 flex flex-col grow justify-between space-y-3">
-                      <div>
-                        <span className="text-[10px] tracking-widest uppercase text-[#D89BA3] font-semibold block mb-1 truncate">
-                          {product.pagina} {product.subcategoria ? `• ${product.subcategoria}` : ""}
-                        </span>
-                        <h3 className="text-sm sm:text-base font-medium text-white line-clamp-1 group-hover:text-[#E8C5C8] transition-colors">
-                          {product.nombre_producto}
-                        </h3>
-                        {product.descripcion_corta && (
-                          <p className="text-xs text-neutral-400 font-light mt-1 line-clamp-2 leading-relaxed">
-                            {product.descripcion_corta}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="pt-2 border-t border-neutral-800/80">
-                        <div className="flex items-center justify-between mb-3">
-                          <span className="text-lg sm:text-xl font-semibold text-white tracking-tight">
-                            {product.precioFormateado}
-                          </span>
-                          <span className="text-[10px] uppercase tracking-wider text-neutral-400">
-                            Disponible
-                          </span>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={(e) => handleAddToCart(e, product)}
-                            className={`py-2.5 px-3 text-[11px] tracking-wider uppercase font-bold rounded-sm flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer ${
-                              isJustAdded
-                                ? "bg-emerald-600 text-white"
-                                : "bg-[#D89BA3] hover:bg-[#c98c94] text-neutral-950"
-                            }`}
-                          >
-                            {isJustAdded ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>¡Añadido!</span>
-                              </>
-                            ) : (
-                              <>
-                                <ShoppingBag className="w-3.5 h-3.5 fill-neutral-950" />
-                                <span>Agregar</span>
-                              </>
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => openQuickView(product)}
-                            className="py-2.5 px-3 bg-white/10 hover:bg-white/15 text-white text-[11px] tracking-wider uppercase font-medium rounded-sm flex items-center justify-center gap-1.5 border border-white/15 transition-all cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>Detalle</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Difuminados laterales oscuros para sensación infinita */}
-            <div className="pointer-events-none absolute inset-y-0 left-0 w-12 sm:w-20 bg-gradient-to-r from-[#151214] to-transparent z-10" />
-            <div className="pointer-events-none absolute inset-y-0 right-0 w-12 sm:w-20 bg-gradient-to-l from-[#151214] to-transparent z-10" />
+        {isLoading ? (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={`imp-skeleton-${i}`}
+                className="bg-neutral-900/90 rounded-2xl border border-neutral-800 overflow-hidden animate-pulse"
+              >
+                <div className="aspect-square w-full bg-neutral-950" />
+                <div className="p-4 space-y-2">
+                  <div className="h-3 w-1/3 bg-neutral-800 rounded" />
+                  <div className="h-4 w-3/4 bg-neutral-800 rounded" />
+                  <div className="h-8 w-full bg-neutral-800 rounded mt-3" />
+                </div>
+              </div>
+            ))}
           </div>
+        ) : (
+          viewMode === "carousel" && (
+            <div className="relative w-full overflow-hidden">
+              <div className="flex gap-4 sm:gap-6 w-max animate-marquee-slow hover:[animation-play-state:paused] py-2">
+                {carouselItems.map((product, idx) => {
+                  const rawSrc =
+                    product.imagen_principal_url || product.imagen_url || BRAND.fallbackImageUrl;
+                  const imgSrc = failedUrls[rawSrc] ? BRAND.fallbackImageUrl : rawSrc;
+                  const isJustAdded = !!addedIds[product.id];
+
+                  return (
+                    <div
+                      key={`imperdible-carousel-${product.id}-${idx}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => openQuickView(product)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          openQuickView(product);
+                        }
+                      }}
+                      aria-label={`Ver detalle de ${product.nombre_producto}`}
+                      className="w-64 sm:w-72 shrink-0 flex flex-col bg-neutral-900/90 rounded-2xl border border-neutral-800 hover:border-neutral-700 overflow-hidden shadow-xl transition-all duration-300 group cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#D89BA3]"
+                    >
+                      {/* Imagen del producto con Adaptación Universal */}
+                      <div className="relative aspect-square w-full overflow-hidden bg-neutral-950">
+                        <Image
+                          src={imgSrc}
+                          alt={product.nombre_producto}
+                          fill
+                          sizes="(max-width: 640px) 256px, 288px"
+                          onError={() => markImageFailed(rawSrc)}
+                          className="object-contain p-2.5 sm:p-3 transition-transform duration-500 ease-out group-hover:scale-105"
+                        />
+                        <div className="absolute top-3 left-3">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/80 backdrop-blur-md text-[#E8C5C8] text-[9px] font-bold tracking-widest uppercase border border-white/10">
+                            <Sparkles className="w-2.5 h-2.5 text-[#D89BA3]" />
+                            <span>Imperdible</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Información del producto */}
+                      <div className="p-4 sm:p-5 flex flex-col grow justify-between space-y-3">
+                        <div>
+                          <span className="text-[10px] tracking-widest uppercase text-[#D89BA3] font-semibold block mb-1 truncate">
+                            {product.pagina} {product.subcategoria ? `• ${product.subcategoria}` : ""}
+                          </span>
+                          <h3 className="text-sm sm:text-base font-medium text-white line-clamp-1 group-hover:text-[#E8C5C8] transition-colors">
+                            {product.nombre_producto}
+                          </h3>
+                          {product.descripcion_corta && (
+                            <p className="text-xs text-neutral-400 font-light mt-1 line-clamp-2 leading-relaxed">
+                              {product.descripcion_corta}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="pt-2 border-t border-neutral-800/80">
+                          <div className="flex items-center justify-between mb-3">
+                            <span className="text-lg sm:text-xl font-semibold text-white tracking-tight">
+                              {product.precioFormateado}
+                            </span>
+                            <span className="text-[10px] uppercase tracking-wider text-neutral-400">
+                              Disponible
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={(e) => handleAddToCart(e, product)}
+                              className={`py-2.5 px-3 text-[11px] tracking-wider uppercase font-bold rounded-sm flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer ${
+                                isJustAdded
+                                  ? "bg-emerald-600 text-white"
+                                  : "bg-[#D89BA3] hover:bg-[#c98c94] text-neutral-950"
+                              }`}
+                            >
+                              {isJustAdded ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>¡Añadido!</span>
+                                </>
+                              ) : (
+                                <>
+                                  <ShoppingBag className="w-3.5 h-3.5 fill-neutral-950" />
+                                  <span>Agregar</span>
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openQuickView(product);
+                              }}
+                              className="py-2.5 px-3 bg-white/10 hover:bg-white/15 text-white text-[11px] tracking-wider uppercase font-medium rounded-sm flex items-center justify-center gap-1.5 border border-white/15 transition-all cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Detalle</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Difuminados laterales oscuros para sensación infinita */}
+              <div className="pointer-events-none absolute inset-y-0 left-0 w-12 sm:w-20 bg-gradient-to-r from-[#151214] to-transparent z-10" />
+              <div className="pointer-events-none absolute inset-y-0 right-0 w-12 sm:w-20 bg-gradient-to-l from-[#151214] to-transparent z-10" />
+            </div>
+          )
         )}
 
         {/* ============================================================ */}
         {/* MODO 2: CUADRÍCULA PROGRESIVA (DE 4 EN 4)                    */}
         {/* ============================================================ */}
-        {viewMode === "grid" && (
+        {!isLoading && viewMode === "grid" && (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6 animate-in fade-in duration-300">
             {featuredImperdibles.slice(0, visibleCount).map((product) => {
-              const imgSrc =
+              const rawSrc =
                 product.imagen_principal_url || product.imagen_url || BRAND.fallbackImageUrl;
+              const imgSrc = failedUrls[rawSrc] ? BRAND.fallbackImageUrl : rawSrc;
               const isJustAdded = !!addedIds[product.id];
 
               return (
                 <div
                   key={`imperdible-grid-${product.id}`}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => openQuickView(product)}
-                  className="flex flex-col bg-neutral-900/90 rounded-2xl border border-neutral-800 hover:border-neutral-700 overflow-hidden shadow-xl transition-all duration-300 group cursor-pointer"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openQuickView(product);
+                    }
+                  }}
+                  aria-label={`Ver detalle de ${product.nombre_producto}`}
+                  className="flex flex-col bg-neutral-900/90 rounded-2xl border border-neutral-800 hover:border-neutral-700 overflow-hidden shadow-xl transition-all duration-300 group cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#D89BA3]"
                 >
                   <div className="relative aspect-square w-full overflow-hidden bg-neutral-950">
                     <Image
@@ -184,6 +231,7 @@ export default function PromoBannerSection() {
                       alt={product.nombre_producto}
                       fill
                       sizes="(max-width: 768px) 50vw, 25vw"
+                      onError={() => markImageFailed(rawSrc)}
                       className="object-contain p-2.5 sm:p-3 transition-transform duration-500 ease-out group-hover:scale-105"
                     />
                   </div>

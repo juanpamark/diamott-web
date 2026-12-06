@@ -61,6 +61,8 @@ export const BEST_SELLERS_FILTERS = [
   "Maquillaje",
   "Bolsos",
   "Cuidado personal",
+  "Capilar",
+  "Fragancias",
   "Accesorios",
 ];
 

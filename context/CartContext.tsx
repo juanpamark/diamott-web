@@ -1,8 +1,17 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useMemo,
+  useSyncExternalStore,
+} from "react";
 import { Product, CartItem, CheckoutCustomerData } from "@/lib/constants";
 import { formatCurrency } from "@/lib/formatters";
+import { openWhatsAppChat } from "@/lib/whatsapp";
+import { useCatalog } from "@/context/CatalogContext";
 
 interface CartContextType {
   items: CartItem[];
@@ -22,51 +31,128 @@ interface CartContextType {
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
 const CART_STORAGE_KEY = "diamott_cart_v1";
+const EMPTY_CART: CartItem[] = [];
+
+const cartListeners = new Set<() => void>();
+let cachedRawCart: string | null | undefined;
+let cachedParsedCart: CartItem[] = EMPTY_CART;
+
+/**
+ * Valida la integridad de los elementos recuperados desde localStorage
+ * para evitar errores de renderizado o cálculos NaN ante datos corruptos.
+ */
+function sanitizeStoredCart(rawData: unknown): CartItem[] {
+  if (!Array.isArray(rawData)) return EMPTY_CART;
+  return rawData.filter((entry): entry is CartItem => {
+    if (!entry || typeof entry !== "object") return false;
+    const item = entry as Partial<CartItem>;
+    if (!item.product || typeof item.product !== "object") return false;
+    const p = item.product as Partial<Product>;
+    return (
+      typeof p.id === "string" &&
+      p.id.trim().length > 0 &&
+      typeof p.nombre_producto === "string" &&
+      typeof p.precio === "number" &&
+      Number.isFinite(p.precio) &&
+      p.precio >= 0 &&
+      typeof item.quantity === "number" &&
+      Number.isInteger(item.quantity) &&
+      item.quantity >= 1
+    );
+  });
+}
+
+function getCartSnapshot(): CartItem[] {
+  if (typeof window === "undefined") return EMPTY_CART;
+  try {
+    const raw = localStorage.getItem(CART_STORAGE_KEY);
+    if (raw === cachedRawCart) {
+      return cachedParsedCart;
+    }
+    cachedRawCart = raw;
+    if (!raw) {
+      cachedParsedCart = EMPTY_CART;
+      return cachedParsedCart;
+    }
+    cachedParsedCart = sanitizeStoredCart(JSON.parse(raw));
+    return cachedParsedCart;
+  } catch {
+    return EMPTY_CART;
+  }
+}
+
+function getCartServerSnapshot(): CartItem[] {
+  return EMPTY_CART;
+}
+
+function subscribeToCart(callback: () => void): () => void {
+  cartListeners.add(callback);
+  const handleStorage = (e: StorageEvent) => {
+    if (e.key === CART_STORAGE_KEY) {
+      callback();
+    }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", handleStorage);
+  }
+  return () => {
+    cartListeners.delete(callback);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("storage", handleStorage);
+    }
+  };
+}
+
+function writeCartStorage(nextItems: CartItem[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    const serialized = JSON.stringify(nextItems);
+    cachedRawCart = serialized;
+    cachedParsedCart = nextItems;
+    localStorage.setItem(CART_STORAGE_KEY, serialized);
+  } catch (e) {
+    console.error("Error al persistir el carrito en localStorage:", e);
+  }
+  cartListeners.forEach((listener) => listener());
+}
 
 export function CartProvider({ children }: { children: React.ReactNode }) {
-  // Inicialización perezosa (lazy) desde localStorage para evitar setState en useEffect
-  const [items, setItems] = useState<CartItem[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const stored = localStorage.getItem(CART_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch (e) {
-      console.error("Error al leer el carrito desde localStorage:", e);
-    }
-    return [];
-  });
-
+  const { products } = useCatalog();
+  const rawItems = useSyncExternalStore(
+    subscribeToCart,
+    getCartSnapshot,
+    getCartServerSnapshot
+  );
   const [isOpen, setIsOpen] = useState(false);
 
-  // Sincronizar en localStorage cada vez que cambien los items
-  useEffect(() => {
-    try {
-      localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
-    } catch (e) {
-      console.error("Error al persistir el carrito en localStorage:", e);
-    }
-  }, [items]);
+  // Sincronizar precios, nombres e imágenes con el catálogo vigente sin mutar estado en useEffect
+  const items = useMemo(() => {
+    if (rawItems.length === 0 || products.length === 0) return rawItems;
+    const productMap = new Map(products.map((p) => [p.id, p]));
+    return rawItems.map((item) => {
+      const fresh = productMap.get(item.product.id);
+      return fresh ? { ...item, product: fresh } : item;
+    });
+  }, [rawItems, products]);
 
   const openCart = useCallback(() => setIsOpen(true), []);
   const closeCart = useCallback(() => setIsOpen(false), []);
 
   const addToCart = useCallback(
     (product: Product, quantity: number = 1, openDrawer: boolean = false) => {
-      setItems((prevItems) => {
-        const existingIndex = prevItems.findIndex((item) => item.product.id === product.id);
-        if (existingIndex > -1) {
-          const updated = [...prevItems];
-          updated[existingIndex] = {
-            ...updated[existingIndex],
-            quantity: updated[existingIndex].quantity + quantity,
-          };
-          return updated;
-        }
-        return [...prevItems, { product, quantity }];
-      });
+      const safeQty = Math.max(1, Math.floor(quantity));
+      const current = getCartSnapshot();
+      const existingIndex = current.findIndex((item) => item.product.id === product.id);
+      const next =
+        existingIndex > -1
+          ? current.map((item, idx) =>
+              idx === existingIndex
+                ? { ...item, quantity: item.quantity + safeQty }
+                : item
+            )
+          : [...current, { product, quantity: safeQty }];
+
+      writeCartStorage(next);
       if (openDrawer) {
         setIsOpen(true);
       }
@@ -75,23 +161,26 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   );
 
   const removeFromCart = useCallback((productId: string) => {
-    setItems((prevItems) => prevItems.filter((item) => item.product.id !== productId));
+    const current = getCartSnapshot();
+    writeCartStorage(current.filter((item) => item.product.id !== productId));
   }, []);
 
   const updateQuantity = useCallback((productId: string, quantity: number) => {
+    const current = getCartSnapshot();
     if (quantity <= 0) {
-      removeFromCart(productId);
+      writeCartStorage(current.filter((item) => item.product.id !== productId));
       return;
     }
-    setItems((prevItems) =>
-      prevItems.map((item) =>
-        item.product.id === productId ? { ...item, quantity } : item
+    const safeQty = Math.floor(quantity);
+    writeCartStorage(
+      current.map((item) =>
+        item.product.id === productId ? { ...item, quantity: safeQty } : item
       )
     );
-  }, [removeFromCart]);
+  }, []);
 
   const clearCart = useCallback(() => {
-    setItems([]);
+    writeCartStorage(EMPTY_CART);
   }, []);
 
   const totalItems = useMemo(() => {
@@ -104,7 +193,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const subtotalFormatted = useMemo(() => formatCurrency(subtotal), [subtotal]);
 
-  // Checkout preformateado y codificado hacia la API de WhatsApp
+  // Checkout preformateado y codificado hacia la API oficial de WhatsApp
   const checkoutViaWhatsApp = useCallback(
     (customerData: CheckoutCustomerData) => {
       if (items.length === 0) return;
@@ -141,23 +230,7 @@ ${deliverySection}
 
 Hola Di'amott, deseo confirmar la disponibilidad de estos productos para realizar el pago de mi pedido.`;
 
-      const encodedMessage = encodeURIComponent(message);
-      const url = `https://wa.me/573170593785?text=${encodedMessage}`;
-
-      // En móviles y WebViews de redes sociales (Instagram, TikTok, Facebook),
-      // window.location.href garantiza la apertura directa de la app oficial de WhatsApp sin bloqueos
-      const isMobileOrWebView =
-        typeof window !== "undefined" &&
-        /iPhone|iPad|iPod|Android|Instagram|FBAN|FBAV|TikTok/i.test(navigator.userAgent);
-
-      if (isMobileOrWebView) {
-        window.location.href = url;
-      } else {
-        const win = window.open(url, "_blank", "noopener,noreferrer");
-        if (!win || win.closed || typeof win.closed === "undefined") {
-          window.location.href = url;
-        }
-      }
+      openWhatsAppChat(message);
     },
     [items, subtotal]
   );

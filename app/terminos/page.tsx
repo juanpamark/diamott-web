@@ -3,9 +3,10 @@ import Link from "next/link";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "Términos, Condiciones y Política de Privacidad | Di'amott",
+  title: "Términos, Condiciones y Política de Privacidad",
   description:
     "Términos comerciales, proceso de compra por WhatsApp, política de privacidad y garantías de Di'amott.",
+  alternates: { canonical: "/terminos/" },
 };
 
 export default function TermsPage() {

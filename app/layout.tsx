@@ -8,6 +8,8 @@ import { CartProvider } from "@/context/CartContext";
 import ProductQuickViewModal from "@/components/product/ProductQuickViewModal";
 import CartDrawer from "@/components/cart/CartDrawer";
 import WhatsAppFloatingButton from "@/components/shared/WhatsAppFloatingButton";
+import { BRAND } from "@/lib/constants";
+import { optimizeCloudinaryUrl } from "@/lib/cloudinary";
 
 const montserrat = Montserrat({
   subsets: ["latin"],
@@ -22,6 +24,28 @@ const playfair = Playfair_Display({
   variable: "--font-playfair",
   display: "swap",
 });
+
+const OG_IMAGE_URL = optimizeCloudinaryUrl(
+  "https://res.cloudinary.com/xdjdubsz/image/upload/v1792697255/clogodia.png"
+);
+
+const STORE_JSON_LD = {
+  "@context": "https://schema.org",
+  "@type": "Store",
+  name: BRAND.name,
+  url: `https://${BRAND.domain}`,
+  logo: BRAND.officialLogoUrl,
+  description:
+    "Cosméticos de excelente calidad, maquillaje, cuidado personal, fragancias, bolsos y accesorios de estilo en Colombia.",
+  sameAs: [BRAND.instagramUrl],
+  contactPoint: {
+    "@type": "ContactPoint",
+    telephone: BRAND.whatsappNumber,
+    contactType: "customer service",
+    areaServed: "CO",
+    availableLanguage: "Spanish",
+  },
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://diamott.com"),
@@ -43,20 +67,23 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: "Jeniffer Motato" }, { name: "Juan Pablo Hernández" }],
   creator: "Di'amott",
+  alternates: {
+    canonical: "/",
+  },
   icons: {
     icon: [
       {
-        url: "https://res.cloudinary.com/xdjdubsz/image/upload/v1792697255/clogodia.png",
-        sizes: "any",
+        url: "https://res.cloudinary.com/xdjdubsz/image/upload/w_192,c_fit,f_png,q_auto/v1792697255/clogodia.png",
+        sizes: "192x192",
+        type: "image/png",
       },
     ],
     apple: [
       {
-        url: "https://res.cloudinary.com/xdjdubsz/image/upload/v1792697255/clogodia.png",
+        url: "https://res.cloudinary.com/xdjdubsz/image/upload/w_180,c_fit,f_png,q_auto/v1792697255/clogodia.png",
         sizes: "180x180",
       },
     ],
-    shortcut: "https://res.cloudinary.com/xdjdubsz/image/upload/v1792697255/clogodia.png",
   },
   openGraph: {
     title: "Di'amott | Beauty and Accessories",
@@ -66,10 +93,10 @@ export const metadata: Metadata = {
     siteName: "Di'amott",
     images: [
       {
-        url: "https://res.cloudinary.com/xdjdubsz/image/upload/e_trim/v1792191401/Dise%C3%B1o_sin_t%C3%ADtulo.png",
+        url: OG_IMAGE_URL,
         width: 800,
         height: 800,
-        alt: "Di'amott Logo",
+        alt: "Di'amott Logo Oficial",
       },
     ],
     locale: "es_CO",
@@ -80,9 +107,7 @@ export const metadata: Metadata = {
     title: "Di'amott | Beauty and Accessories",
     description:
       "Cosméticos de excelente calidad, maquillaje, cuidado personal, fragancias y accesorios de estilo.",
-    images: [
-      "https://res.cloudinary.com/xdjdubsz/image/upload/e_trim/v1792191401/Dise%C3%B1o_sin_t%C3%ADtulo.png",
-    ],
+    images: [OG_IMAGE_URL],
   },
   robots: {
     index: true,
@@ -102,6 +127,10 @@ export default function RootLayout({
       className={`${montserrat.variable} ${playfair.variable} scroll-smooth`}
     >
       <body className="min-h-screen flex flex-col bg-white text-[#1C1C1C] font-sans antialiased selection:bg-[#E8C5C8] selection:text-neutral-900">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(STORE_JSON_LD) }}
+        />
         <CatalogProvider>
           <CartProvider>
             <Navbar />

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { BRAND, NAV_LINKS } from "@/lib/constants";
+import { buildWhatsAppUrl } from "@/lib/whatsapp";
 import { ShieldCheck } from "lucide-react";
 import TermsModal from "./TermsModal";
 
@@ -73,7 +74,7 @@ export default function Footer() {
 
                 {/* WhatsApp Icon SVG */}
                 <a
-                  href="https://wa.me/573170593785"
+                  href={buildWhatsAppUrl()}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="p-2 rounded-full text-neutral-700 hover:text-black hover:bg-neutral-100 transition-colors"

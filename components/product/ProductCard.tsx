@@ -15,12 +15,16 @@ interface ProductCardProps {
 export default function ProductCard({ product }: ProductCardProps) {
   const { openQuickView } = useCatalog();
   const { addToCart } = useCart();
-  const [hasError, setHasError] = useState(false);
+  const [failedPrimarySrc, setFailedPrimarySrc] = useState<string | null>(null);
+  const [failedSecondarySrc, setFailedSecondarySrc] = useState<string | null>(null);
   const [justAdded, setJustAdded] = useState(false);
 
   // Imagen directa y reactiva ante cambios del catálogo
   const rawImg = product.imagen_principal_url || product.imagen_url || BRAND.fallbackImageUrl;
-  const imgSrc = hasError ? BRAND.fallbackImageUrl : rawImg;
+  const imgSrc = failedPrimarySrc === rawImg ? BRAND.fallbackImageUrl : rawImg;
+  const hasWorkingSecondary =
+    Boolean(product.imagen_secundaria_url) &&
+    failedSecondarySrc !== product.imagen_secundaria_url;
 
   // Badge NUEVO: determinado exclusivamente por el campo es_nuevo del CSV (Google Sheets)
   const isNew = product.es_nuevo;
@@ -29,7 +33,13 @@ export default function ProductCard({ product }: ProductCardProps) {
   const ratingFormatted = Number(product.calificacion || 5).toFixed(1);
 
   const handleImageError = () => {
-    setHasError(true);
+    setFailedPrimarySrc(rawImg);
+  };
+
+  const handleSecondaryImageError = () => {
+    if (product.imagen_secundaria_url) {
+      setFailedSecondarySrc(product.imagen_secundaria_url);
+    }
   };
 
   const handleQuickAdd = (e: React.MouseEvent) => {
@@ -64,16 +74,17 @@ export default function ProductCard({ product }: ProductCardProps) {
           sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
           onError={handleImageError}
           className={`object-contain p-2.5 sm:p-3 transition-all duration-500 ease-out ${
-            product.imagen_secundaria_url ? "group-hover:opacity-0" : "group-hover:scale-105"
+            hasWorkingSecondary ? "group-hover:opacity-0" : "group-hover:scale-105"
           }`}
         />
 
-        {product.imagen_secundaria_url && (
+        {hasWorkingSecondary && product.imagen_secundaria_url && (
           <Image
             src={product.imagen_secundaria_url}
             alt={`${product.nombre_producto} - Detalle`}
             fill
             sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+            onError={handleSecondaryImageError}
             className="object-contain p-2.5 sm:p-3 transition-all duration-500 ease-out opacity-0 group-hover:opacity-100 group-hover:scale-105"
           />
         )}

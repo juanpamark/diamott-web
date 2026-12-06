@@ -6,11 +6,14 @@ import Image from "next/image";
 import { ChevronLeft, ChevronRight, ChevronDown } from "lucide-react";
 import { BRAND } from "@/lib/constants";
 import { useCatalog } from "@/context/CatalogContext";
+import { sanitizeHref } from "@/lib/catalog-utils";
+import { optimizeCloudinaryUrl, optimizeCloudinaryVideoUrl } from "@/lib/cloudinary";
 
 export default function HeroVideo() {
   const { heroSlides, heroConfig, isHeroLoading } = useCatalog();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [failedImages, setFailedImages] = useState<{ [src: string]: boolean }>({});
   const touchStartXRef = useRef<number | null>(null);
 
   // Usar heroSlides si hay filas activas, o fallback a heroConfig
@@ -97,9 +100,14 @@ export default function HeroVideo() {
       >
         {slides.map((slide, idx) => {
           const isVideo = slide.tipo_fondo === "video";
-          const mediaSource = slide.media_url;
+          const mediaSource = slide.media_url
+            ? isVideo
+              ? optimizeCloudinaryVideoUrl(slide.media_url)
+              : optimizeCloudinaryUrl(slide.media_url)
+            : "";
+          const isImageBroken = Boolean(mediaSource && failedImages[mediaSource]);
           const buttonText = slide.texto_boton || "Descubre";
-          const buttonHref = slide.enlace_boton || "/#imperdibles";
+          const buttonHref = sanitizeHref(slide.enlace_boton, "/#imperdibles");
 
           return (
             <div
@@ -107,13 +115,14 @@ export default function HeroVideo() {
               className="relative w-full h-full flex-shrink-0 flex items-center justify-center overflow-hidden"
             >
               {/* Fondo Imagen o Video */}
-              {mediaSource ? (
+              {mediaSource && !isImageBroken ? (
                 isVideo ? (
                   <video
                     autoPlay
                     loop
                     muted
                     playsInline
+                    preload="metadata"
                     className="absolute inset-0 w-full h-full object-cover pointer-events-none"
                   >
                     <source src={mediaSource} type="video/mp4" />
@@ -127,6 +136,9 @@ export default function HeroVideo() {
                       fill
                       priority={idx === 0}
                       sizes="100vw"
+                      onError={() =>
+                        setFailedImages((prev) => ({ ...prev, [mediaSource]: true }))
+                      }
                       className="object-cover"
                     />
                   </div>
@@ -221,7 +233,7 @@ export default function HeroVideo() {
 
       {/* Indicador de scroll inferior */}
       <Link
-        href={slides[activeIndex]?.enlace_boton || "/#imperdibles"}
+        href={sanitizeHref(slides[activeIndex]?.enlace_boton, "/#imperdibles")}
         aria-label="Desplazarse a la siguiente sección"
         className="absolute bottom-5 left-1/2 -translate-x-1/2 z-10 text-white/70 hover:text-white transition-colors animate-bounce cursor-pointer"
       >

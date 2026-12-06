@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import Image from "next/image";
 import { ShoppingBag, Search, X, Menu, ChevronDown } from "lucide-react";
 import { BRAND, CATEGORIES, NAV_LINKS, Product } from "@/lib/constants";
+import { normalizeCleanText } from "@/lib/catalog-utils";
 import { useCatalog } from "@/context/CatalogContext";
 import { useCart } from "@/context/CartContext";
 
@@ -20,6 +21,7 @@ export default function Navbar() {
   const [isCategoriesDropdownOpen, setIsCategoriesDropdownOpen] = useState(false);
   const [isMobileCategoriesOpen, setIsMobileCategoriesOpen] = useState(false);
   const [badgeBump, setBadgeBump] = useState(false);
+  const [failedSearchImgs, setFailedSearchImgs] = useState<{ [id: string]: boolean }>({});
 
   const prevTotalItemsRef = useRef(totalItems);
   const dropdownRef = useRef<HTMLLIElement>(null);
@@ -34,36 +36,38 @@ export default function Navbar() {
     prevTotalItemsRef.current = totalItems;
   }, [totalItems]);
 
-  // Cerrar dropdown al hacer clic fuera
+  // Cerrar dropdown al hacer clic fuera o presionar Escape
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setIsCategoriesDropdownOpen(false);
       }
     }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setIsSearchOpen(false);
+        setIsCategoriesDropdownOpen(false);
+        setIsMobileMenuOpen(false);
+      }
+    }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
-
-  // Función para normalizar texto eliminando tildes y diacríticos
-  const normalizeText = (text: string | undefined): string => {
-    if (!text) return "";
-    return text
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase();
-  };
 
   // Búsqueda en tiempo real insensible a tildes sobre todo el catálogo de productos
   const searchResults = useMemo(() => {
     const rawQuery = searchQuery.trim();
     if (!rawQuery) return [];
-    const query = normalizeText(rawQuery);
+    const query = normalizeCleanText(rawQuery).toLowerCase();
 
     return products.filter((p) => {
-      const matchName = normalizeText(p.nombre_producto).includes(query);
-      const matchPage = normalizeText(p.pagina).includes(query);
-      const matchSub = normalizeText(p.subcategoria).includes(query);
+      const matchName = normalizeCleanText(p.nombre_producto).toLowerCase().includes(query);
+      const matchPage = normalizeCleanText(p.pagina).toLowerCase().includes(query);
+      const matchSub = normalizeCleanText(p.subcategoria).toLowerCase().includes(query);
       return matchName || matchPage || matchSub;
     });
   }, [products, searchQuery]);
@@ -85,6 +89,7 @@ export default function Navbar() {
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
               className="md:hidden p-2 text-neutral-800 hover:text-black rounded-full hover:bg-neutral-50 focus:outline-none cursor-pointer"
               aria-label="Abrir menú de navegación"
+              aria-expanded={isMobileMenuOpen}
             >
               {isMobileMenuOpen ? (
                 <X className="w-5 h-5 stroke-[1.75]" />
@@ -126,6 +131,7 @@ export default function Navbar() {
               }}
               className="p-2 text-neutral-800 hover:text-black transition-colors rounded-full hover:bg-neutral-50 focus:outline-none cursor-pointer"
               aria-label="Buscar productos"
+              aria-expanded={isSearchOpen}
             >
               <Search className="w-5 h-5 stroke-[1.75]" />
             </button>
@@ -133,13 +139,16 @@ export default function Navbar() {
             {/* Ícono de Carrito Outline */}
             <button
               type="button"
-              onClick={openCart}
+              onClick={() => {
+                setIsSearchOpen(false);
+                setIsMobileMenuOpen(false);
+                openCart();
+              }}
               className="relative p-2 text-neutral-800 hover:text-black transition-colors rounded-full hover:bg-neutral-50 focus:outline-none cursor-pointer"
               aria-label="Abrir carrito de compras"
             >
               <ShoppingBag className="w-5 h-5 sm:w-6 sm:h-6 stroke-[1.5]" />
               <span
-                suppressHydrationWarning
                 className={`absolute top-1 right-1 flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-semibold tracking-tighter text-white rounded-full transition-all duration-300 ${
                   badgeBump
                     ? "scale-125 bg-[#D89BA3] shadow-md ring-2 ring-white"
@@ -172,6 +181,7 @@ export default function Navbar() {
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
+                  aria-label="Limpiar búsqueda"
                   className="absolute right-3.5 top-3 text-neutral-400 hover:text-neutral-700 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -187,36 +197,45 @@ export default function Navbar() {
                     </p>
                   ) : (
                     <div className="divide-y divide-neutral-100">
-                      {searchResults.map((product) => (
-                        <div
-                          key={product.id}
-                          onClick={() => handleSelectProduct(product)}
-                          className="flex items-center gap-3 p-2.5 hover:bg-neutral-50 rounded-lg cursor-pointer transition-colors"
-                        >
-                          <div className="relative w-12 h-12 aspect-square rounded-sm overflow-hidden bg-neutral-100 shrink-0">
-                            <Image
-                              src={product.imagen_principal_url || product.imagen_url || BRAND.fallbackImageUrl}
-                              alt={product.nombre_producto}
-                              fill
-                              sizes="48px"
-                              className="object-cover"
-                            />
-                          </div>
-                          <div className="grow min-w-0">
-                            <span className="text-[10px] tracking-wider uppercase text-neutral-400 block">
-                              {product.pagina} {product.subcategoria ? `• ${product.subcategoria}` : ""}
-                            </span>
-                            <h4 className="text-xs sm:text-sm font-medium text-neutral-900 truncate">
-                              {product.nombre_producto}
-                            </h4>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <span className="text-xs font-semibold text-neutral-900">
-                              {product.precioFormateado}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
+                      {searchResults.map((product) => {
+                        const thumbSrc = failedSearchImgs[product.id]
+                          ? BRAND.fallbackImageUrl
+                          : product.imagen_principal_url || product.imagen_url || BRAND.fallbackImageUrl;
+                        return (
+                          <button
+                            key={product.id}
+                            type="button"
+                            onClick={() => handleSelectProduct(product)}
+                            className="w-full text-left flex items-center gap-3 p-2.5 hover:bg-neutral-50 rounded-lg cursor-pointer transition-colors"
+                          >
+                            <div className="relative w-12 h-12 aspect-square rounded-sm overflow-hidden bg-[#FAF9F7] shrink-0">
+                              <Image
+                                src={thumbSrc}
+                                alt={product.nombre_producto}
+                                fill
+                                sizes="48px"
+                                onError={() =>
+                                  setFailedSearchImgs((prev) => ({ ...prev, [product.id]: true }))
+                                }
+                                className="object-contain p-0.5"
+                              />
+                            </div>
+                            <div className="grow min-w-0">
+                              <span className="text-[10px] tracking-wider uppercase text-neutral-400 block">
+                                {product.pagina} {product.subcategoria ? `• ${product.subcategoria}` : ""}
+                              </span>
+                              <h4 className="text-xs sm:text-sm font-medium text-neutral-900 truncate">
+                                {product.nombre_producto}
+                              </h4>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <span className="text-xs font-semibold text-neutral-900">
+                                {product.precioFormateado}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -302,6 +321,7 @@ export default function Navbar() {
                       <button
                         type="button"
                         onClick={() => setIsMobileCategoriesOpen(!isMobileCategoriesOpen)}
+                        aria-expanded={isMobileCategoriesOpen}
                         className="w-full flex items-center justify-between py-2 text-sm tracking-widest uppercase font-medium text-neutral-700 hover:text-neutral-950 cursor-pointer"
                       >
                         <span>{link.label}</span>

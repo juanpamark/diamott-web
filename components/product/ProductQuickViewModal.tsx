@@ -21,9 +21,10 @@ function ProductQuickViewContent({ product, onClose }: ContentProps) {
 
   // Evitar scroll del fondo cuando el modal está abierto
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "unset";
+      document.body.style.overflow = prevOverflow;
     };
   }, []);
 
