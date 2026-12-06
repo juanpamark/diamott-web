@@ -11,26 +11,15 @@ interface Env {
   SHEETS_HERO_CSV_URL?: string;
 }
 
-const DEFAULT_HERO_CONFIG = {
-  activo: true,
-  tipo_fondo: "video" as const,
-  media_url: optimizeCloudinaryVideoUrl(
-    "https://res.cloudinary.com/xdjdubsz/video/upload/v1792198504/hero2.mp4"
-  ),
-  titulo: "Luce tu belleza con estilo propio",
-  subtitulo: "Maquillaje, fragancias y accesorios en tendencia",
-  texto_boton: "Descubre",
-  enlace_boton: "/#imperdibles",
-};
-
-function fallbackHeroResponse() {
+function heroErrorResponse(message: string, status: number) {
   return new Response(
     JSON.stringify({
-      heroSlides: [DEFAULT_HERO_CONFIG],
-      heroConfig: DEFAULT_HERO_CONFIG,
+      heroSlides: [],
+      heroConfig: null,
+      error: message,
     }),
     {
-      status: 200,
+      status,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "no-store",
@@ -43,7 +32,10 @@ export async function onRequestGet(context: { request: Request; env: Env }) {
   const sheetUrl = context.env?.SHEETS_HERO_CSV_URL?.trim();
 
   if (!sheetUrl) {
-    return fallbackHeroResponse();
+    return heroErrorResponse(
+      "Variable de entorno SHEETS_HERO_CSV_URL no configurada en Cloudflare Pages.",
+      503
+    );
   }
 
   try {
@@ -56,7 +48,10 @@ export async function onRequestGet(context: { request: Request; env: Env }) {
 
     const contentType = res.headers.get("content-type") || "";
     if (!res.ok || contentType.includes("text/html")) {
-      return fallbackHeroResponse();
+      return heroErrorResponse(
+        `Origen de Hero no disponible (${res.status})`,
+        res.ok ? 502 : res.status
+      );
     }
 
     const csvText = await res.text();
@@ -71,42 +66,42 @@ export async function onRequestGet(context: { request: Request; env: Env }) {
 
     const activeRows = results.data.filter((row) => row && parseBooleanFlag(row.activo));
 
-    const heroSlides = activeRows.map((row) => {
-      const rawMedia = sanitizeText(row.media_url);
-      const isValidMedia =
-        (rawMedia.startsWith("http://") || rawMedia.startsWith("https://")) &&
-        !rawMedia.includes("[PEGAR");
+    const heroSlides = activeRows
+      .map((row) => {
+        const rawMedia = sanitizeText(row.media_url);
+        const isValidMedia =
+          (rawMedia.startsWith("http://") || rawMedia.startsWith("https://")) &&
+          !rawMedia.includes("[PEGAR");
 
-      const fondoLower = sanitizeText(row.tipo_fondo).toLowerCase();
-      const isVideo =
-        fondoLower === "video" ||
-        rawMedia.endsWith(".mp4") ||
-        rawMedia.endsWith(".webm") ||
-        rawMedia.includes("/video/");
+        const fondoLower = sanitizeText(row.tipo_fondo).toLowerCase();
+        const isVideo =
+          fondoLower === "video" ||
+          rawMedia.endsWith(".mp4") ||
+          rawMedia.endsWith(".webm") ||
+          rawMedia.includes("/video/");
 
-      const optimizedMedia = isValidMedia
-        ? isVideo
-          ? optimizeCloudinaryVideoUrl(rawMedia)
-          : optimizeCloudinaryUrl(rawMedia)
-        : "";
+        const optimizedMedia = isValidMedia
+          ? isVideo
+            ? optimizeCloudinaryVideoUrl(rawMedia)
+            : optimizeCloudinaryUrl(rawMedia)
+          : "";
 
-      return {
-        activo: true,
-        tipo_fondo: (isVideo ? "video" : "imagen") as "video" | "imagen",
-        media_url: optimizedMedia,
-        titulo: sanitizeText(row.titulo) || DEFAULT_HERO_CONFIG.titulo,
-        subtitulo: sanitizeText(row.subtitulo) || DEFAULT_HERO_CONFIG.subtitulo,
-        texto_boton: sanitizeText(row.texto_boton) || DEFAULT_HERO_CONFIG.texto_boton,
-        enlace_boton: sanitizeHref(row.enlace_boton, DEFAULT_HERO_CONFIG.enlace_boton),
-      };
-    });
-
-    const primaryHero = heroSlides.length > 0 ? heroSlides[0] : DEFAULT_HERO_CONFIG;
+        return {
+          activo: true,
+          tipo_fondo: (isVideo ? "video" : "imagen") as "video" | "imagen",
+          media_url: optimizedMedia,
+          titulo: sanitizeText(row.titulo),
+          subtitulo: sanitizeText(row.subtitulo),
+          texto_boton: sanitizeText(row.texto_boton),
+          enlace_boton: sanitizeHref(row.enlace_boton, "/#imperdibles"),
+        };
+      })
+      .filter((slide) => Boolean(slide.media_url || slide.titulo));
 
     return new Response(
       JSON.stringify({
-        heroSlides: heroSlides.length > 0 ? heroSlides : [DEFAULT_HERO_CONFIG],
-        heroConfig: primaryHero,
+        heroSlides,
+        heroConfig: heroSlides[0] || null,
       }),
       {
         status: 200,
@@ -114,12 +109,13 @@ export async function onRequestGet(context: { request: Request; env: Env }) {
           "Content-Type": "application/json; charset=utf-8",
           "Cache-Control":
             heroSlides.length > 0
-              ? "public, max-age=600, s-maxage=600, stale-while-revalidate=1200"
+              ? "public, max-age=60, s-maxage=60, stale-while-revalidate=120"
               : "no-store",
         },
       }
     );
-  } catch {
-    return fallbackHeroResponse();
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Error interno al leer Hero";
+    return heroErrorResponse(message, 500);
   }
 }

@@ -55,7 +55,7 @@ interface CatalogContextType {
   openQuickView: (product: Product) => void;
   closeQuickView: () => void;
   creatorImageUrl: string | null;
-  heroConfig: HeroConfig;
+  heroConfig: HeroConfig | null;
   heroSlides: HeroConfig[];
   isHeroLoading: boolean;
 }
@@ -64,19 +64,10 @@ const CatalogContext = createContext<CatalogContextType | undefined>(undefined);
 
 export { formatCurrency as formatPrice };
 
-const DEFAULT_HERO_CONFIG: HeroConfig = {
-  activo: true,
-  tipo_fondo: "video",
-  media_url: BRAND.heroVideoUrl,
-  titulo: "Luce tu belleza con estilo propio",
-  subtitulo: "Maquillaje, fragancias y accesorios en tendencia",
-  texto_boton: "Descubre",
-  enlace_boton: "/#imperdibles",
-};
-
 const CATALOG_STORAGE_KEY = "diamott_catalog_cache_v3";
-const HERO_STORAGE_KEY = "diamott_hero_cache_v3";
-const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutos de caché local
+const HERO_STORAGE_KEY = "diamott_hero_cache_v4";
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutos de caché local para catálogo
+const HERO_CACHE_TTL_MS = 60 * 1000; // 1 minuto de caché local para reflejar cambios rápidos en Hero
 
 interface CatalogCachePayload {
   timestamp: number;
@@ -87,7 +78,7 @@ interface CatalogCachePayload {
 interface HeroCachePayload {
   timestamp: number;
   heroSlides: HeroConfig[];
-  heroConfig: HeroConfig;
+  heroConfig: HeroConfig | null;
 }
 
 function readCatalogCache(): CatalogCachePayload | null {
@@ -120,7 +111,7 @@ function readHeroCache(): HeroCachePayload | null {
       parsed &&
       Array.isArray(parsed.heroSlides) &&
       parsed.heroSlides.length > 0 &&
-      Date.now() - parsed.timestamp < CACHE_TTL_MS
+      Date.now() - parsed.timestamp < HERO_CACHE_TTL_MS
     ) {
       return parsed;
     }
@@ -134,7 +125,7 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
   // Inicialización idéntica en SSR y primer render del cliente para evitar Hydration Mismatch
   const [products, setProducts] = useState<Product[]>([]);
   const [creatorImageUrl, setCreatorImageUrl] = useState<string | null>(null);
-  const [heroConfig, setHeroConfig] = useState<HeroConfig>(DEFAULT_HERO_CONFIG);
+  const [heroConfig, setHeroConfig] = useState<HeroConfig | null>(null);
   const [heroSlides, setHeroSlides] = useState<HeroConfig[]>([]);
   const [isHeroLoading, setIsHeroLoading] = useState<boolean>(true);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -318,18 +309,19 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        let heroData: { heroSlides: HeroConfig[]; heroConfig: HeroConfig } | null = null;
+        let heroData: { heroSlides: HeroConfig[]; heroConfig: HeroConfig | null } | null = null;
 
         const heroApiRes = await fetch("/api/hero", { signal: controller.signal });
         if (heroApiRes.ok) {
           const json = await heroApiRes.json();
           if (json && Array.isArray(json.heroSlides)) {
+            const sanitizedSlides = (json.heroSlides as HeroConfig[]).map((slide) => ({
+              ...slide,
+              enlace_boton: sanitizeHref(slide.enlace_boton, "/#imperdibles"),
+            }));
             heroData = {
-              heroSlides: json.heroSlides.map((slide: HeroConfig) => ({
-                ...slide,
-                enlace_boton: sanitizeHref(slide.enlace_boton, DEFAULT_HERO_CONFIG.enlace_boton),
-              })),
-              heroConfig: json.heroConfig || DEFAULT_HERO_CONFIG,
+              heroSlides: sanitizedSlides,
+              heroConfig: sanitizedSlides[0] || null,
             };
           }
         } else if (process.env.NODE_ENV === "development") {
@@ -352,40 +344,41 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
                   (row) => row && parseBooleanFlag(row.activo)
                 );
 
-                const parsedSlides: HeroConfig[] = activeRows.map((row) => {
-                  const rawMedia = sanitizeText(row.media_url);
-                  const isValidMedia =
-                    (rawMedia.startsWith("http://") || rawMedia.startsWith("https://")) &&
-                    !rawMedia.includes("[PEGAR");
+                const parsedSlides: HeroConfig[] = activeRows
+                  .map((row) => {
+                    const rawMedia = sanitizeText(row.media_url);
+                    const isValidMedia =
+                      (rawMedia.startsWith("http://") || rawMedia.startsWith("https://")) &&
+                      !rawMedia.includes("[PEGAR");
 
-                  const fondoLower = sanitizeText(row.tipo_fondo).toLowerCase();
-                  const isVideo =
-                    fondoLower === "video" ||
-                    rawMedia.endsWith(".mp4") ||
-                    rawMedia.endsWith(".webm") ||
-                    rawMedia.includes("/video/");
+                    const fondoLower = sanitizeText(row.tipo_fondo).toLowerCase();
+                    const isVideo =
+                      fondoLower === "video" ||
+                      rawMedia.endsWith(".mp4") ||
+                      rawMedia.endsWith(".webm") ||
+                      rawMedia.includes("/video/");
 
-                  const optimizedMedia = isValidMedia
-                    ? isVideo
-                      ? optimizeCloudinaryVideoUrl(rawMedia)
-                      : optimizeCloudinaryUrl(rawMedia)
-                    : "";
+                    const optimizedMedia = isValidMedia
+                      ? isVideo
+                        ? optimizeCloudinaryVideoUrl(rawMedia)
+                        : optimizeCloudinaryUrl(rawMedia)
+                      : "";
 
-                  return {
-                    activo: true,
-                    tipo_fondo: (isVideo ? "video" : "imagen") as "video" | "imagen",
-                    media_url: optimizedMedia,
-                    titulo: sanitizeText(row.titulo) || DEFAULT_HERO_CONFIG.titulo,
-                    subtitulo: sanitizeText(row.subtitulo) || DEFAULT_HERO_CONFIG.subtitulo,
-                    texto_boton: sanitizeText(row.texto_boton) || DEFAULT_HERO_CONFIG.texto_boton,
-                    enlace_boton: sanitizeHref(row.enlace_boton, DEFAULT_HERO_CONFIG.enlace_boton),
-                  };
-                });
+                    return {
+                      activo: true,
+                      tipo_fondo: (isVideo ? "video" : "imagen") as "video" | "imagen",
+                      media_url: optimizedMedia,
+                      titulo: sanitizeText(row.titulo),
+                      subtitulo: sanitizeText(row.subtitulo),
+                      texto_boton: sanitizeText(row.texto_boton),
+                      enlace_boton: sanitizeHref(row.enlace_boton, "/#imperdibles"),
+                    };
+                  })
+                  .filter((slide) => Boolean(slide.media_url || slide.titulo));
 
-                const primaryHero = parsedSlides.length > 0 ? parsedSlides[0] : DEFAULT_HERO_CONFIG;
                 heroData = {
-                  heroSlides: parsedSlides.length > 0 ? parsedSlides : [DEFAULT_HERO_CONFIG],
-                  heroConfig: primaryHero,
+                  heroSlides: parsedSlides,
+                  heroConfig: parsedSlides[0] || null,
                 };
               }
             }
@@ -395,8 +388,8 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
         if (isCancelled) return;
 
         if (!heroData) {
-          setHeroSlides([DEFAULT_HERO_CONFIG]);
-          setHeroConfig(DEFAULT_HERO_CONFIG);
+          setHeroSlides([]);
+          setHeroConfig(null);
           setIsHeroLoading(false);
           return;
         }
@@ -422,9 +415,9 @@ export function CatalogProvider({ children }: { children: React.ReactNode }) {
       } catch (heroErr) {
         if (isCancelled) return;
         if (heroErr instanceof DOMException && heroErr.name === "AbortError") return;
-        console.warn("Aviso: Usando configuración Hero predeterminada.");
-        setHeroSlides([DEFAULT_HERO_CONFIG]);
-        setHeroConfig(DEFAULT_HERO_CONFIG);
+        console.warn("Aviso: No se pudo cargar el Hero desde el Excel:", heroErr);
+        setHeroSlides([]);
+        setHeroConfig(null);
         setIsHeroLoading(false);
       }
     }

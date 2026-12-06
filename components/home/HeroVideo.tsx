@@ -10,14 +10,14 @@ import { sanitizeHref } from "@/lib/catalog-utils";
 import { optimizeCloudinaryUrl, optimizeCloudinaryVideoUrl } from "@/lib/cloudinary";
 
 export default function HeroVideo() {
-  const { heroSlides, heroConfig, isHeroLoading } = useCatalog();
+  const { heroSlides, isHeroLoading } = useCatalog();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [failedImages, setFailedImages] = useState<{ [src: string]: boolean }>({});
   const touchStartXRef = useRef<number | null>(null);
 
-  // Usar heroSlides si hay filas activas, o fallback a heroConfig
-  const slides = heroSlides.length > 0 ? heroSlides : [heroConfig];
+  // Mostrar exclusivamente los slides activos provenientes del Excel
+  const slides = heroSlides;
   const hasMultipleSlides = slides.length > 1;
 
   // Rotación automática cada 6 segundos si hay 2 o más slides activas (tiempo ideal para apreciar la imagen)
@@ -76,6 +76,15 @@ export default function HeroVideo() {
     );
   }
 
+  // 2. Si en el Excel no hay ningún Hero activo seleccionado, conservar solo el H1 SEO sin mostrar un Hero predefinido
+  if (slides.length === 0) {
+    return (
+      <h1 className="sr-only">
+        Di&apos;amott | Eleva tu estilo. Maquillaje, Fragancias y Accesorios. Jeniffer Motato
+      </h1>
+    );
+  }
+
   return (
     <section
       className="relative w-full h-[85vh] sm:h-[90vh] overflow-hidden bg-[#1C1A1C] text-white"
@@ -106,7 +115,7 @@ export default function HeroVideo() {
               : optimizeCloudinaryUrl(slide.media_url)
             : "";
           const isImageBroken = Boolean(mediaSource && failedImages[mediaSource]);
-          const buttonText = slide.texto_boton || "Descubre";
+          const buttonText = slide.texto_boton;
           const buttonHref = sanitizeHref(slide.enlace_boton, "/#imperdibles");
 
           return (
@@ -174,15 +183,17 @@ export default function HeroVideo() {
                   </p>
                 )}
 
-                {/* Botón principal dinámico */}
-                <div className="pt-4 flex items-center justify-center">
-                  <Link
-                    href={buttonHref}
-                    className="px-8 py-3.5 sm:px-10 sm:py-4 text-xs sm:text-sm font-semibold tracking-widest uppercase bg-white text-neutral-900 rounded-sm hover:bg-neutral-100 transition-all shadow-lg active:scale-95 cursor-pointer"
-                  >
-                    {buttonText}
-                  </Link>
-                </div>
+                {/* Botón principal dinámico (solo si se definió texto_boton en el Excel) */}
+                {buttonText && (
+                  <div className="pt-4 flex items-center justify-center">
+                    <Link
+                      href={buttonHref}
+                      className="px-8 py-3.5 sm:px-10 sm:py-4 text-xs sm:text-sm font-semibold tracking-widest uppercase bg-white text-neutral-900 rounded-sm hover:bg-neutral-100 transition-all shadow-lg active:scale-95 cursor-pointer"
+                    >
+                      {buttonText}
+                    </Link>
+                  </div>
+                )}
               </div>
             </div>
           );

@@ -1,4 +1,4 @@
-import { optimizeCloudinaryUrl, optimizeCloudinaryVideoUrl } from "@/lib/cloudinary";
+import { optimizeCloudinaryUrl } from "@/lib/cloudinary";
 
 export const BRAND = {
   name: "Di'amott",
@@ -6,7 +6,6 @@ export const BRAND = {
   instagramUrl: "https://www.instagram.com/diamott_beauty?xtok=MXhvdXo0aGFlNGNydw==",
   officialLogoUrl: optimizeCloudinaryUrl("https://res.cloudinary.com/xdjdubsz/image/upload/v1792697255/clogodia.png"),
   fallbackImageUrl: optimizeCloudinaryUrl("https://res.cloudinary.com/xdjdubsz/image/upload/v1792697255/clogodia.png"),
-  heroVideoUrl: optimizeCloudinaryVideoUrl("https://res.cloudinary.com/xdjdubsz/video/upload/v1792198504/hero2.mp4"),
   whatsappNumber: process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "+573170593785",
 };
 
