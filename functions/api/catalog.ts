@@ -1,6 +1,7 @@
 import Papa from "papaparse";
 import {
   normalizeCleanText,
+  normalizeGoogleSheetsCsvUrl,
   parseAvailability,
   parseBooleanFlag,
   sanitizeText,
@@ -17,7 +18,7 @@ const FALLBACK_IMAGE_URL = optimizeCloudinaryUrl(
 );
 
 export async function onRequestGet(context: { request: Request; env: Env }) {
-  const sheetUrl = context.env?.SHEETS_CSV_URL?.trim();
+  const sheetUrl = normalizeGoogleSheetsCsvUrl(context.env?.SHEETS_CSV_URL);
 
   if (!sheetUrl) {
     return new Response(

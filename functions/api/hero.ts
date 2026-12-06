@@ -1,6 +1,7 @@
 import Papa from "papaparse";
 import {
   normalizeCleanText,
+  normalizeGoogleSheetsCsvUrl,
   parseBooleanFlag,
   sanitizeHref,
   sanitizeText,
@@ -29,7 +30,7 @@ function heroErrorResponse(message: string, status: number) {
 }
 
 export async function onRequestGet(context: { request: Request; env: Env }) {
-  const sheetUrl = context.env?.SHEETS_HERO_CSV_URL?.trim();
+  const sheetUrl = normalizeGoogleSheetsCsvUrl(context.env?.SHEETS_HERO_CSV_URL);
 
   if (!sheetUrl) {
     return heroErrorResponse(

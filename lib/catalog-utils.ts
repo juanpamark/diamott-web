@@ -38,6 +38,32 @@ export function sanitizeHref(input: unknown, fallback: string = "/"): string {
 }
 
 /**
+ * Convierte automáticamente enlaces de Google Sheets publicados como página web (`/pubhtml`)
+ * o enlaces `/pub` sin formato explícito en enlaces de exportación directa CSV (`output=csv`).
+ */
+export function normalizeGoogleSheetsCsvUrl(rawUrl: string | undefined | null): string {
+  const clean = sanitizeText(rawUrl);
+  if (!clean) return "";
+
+  if (!clean.includes("docs.google.com/spreadsheets/")) {
+    return clean;
+  }
+
+  try {
+    const parsed = new URL(clean);
+    if (parsed.pathname.endsWith("/pubhtml")) {
+      parsed.pathname = parsed.pathname.replace(/\/pubhtml$/, "/pub");
+    }
+    if (parsed.pathname.endsWith("/pub")) {
+      parsed.searchParams.set("output", "csv");
+    }
+    return parsed.toString();
+  } catch {
+    return clean;
+  }
+}
+
+/**
  * Normaliza un texto eliminando tildes, diacríticos y caracteres invisibles.
  */
 export function normalizeCleanText(text: unknown): string {
